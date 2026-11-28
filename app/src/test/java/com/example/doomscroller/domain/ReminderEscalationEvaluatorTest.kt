@@ -46,17 +46,16 @@ class ReminderEscalationEvaluatorTest {
     }
 
     @Test
-    fun `repeat reminders require additional monitored app usage not wall clock time`() {
+    fun `repeat reminders follow global reminder interval after first quota warning`() {
         val firstSent = ReminderSession(
             packageName = packageName,
             qualifyingUsageMillis = 0L,
             reminderCount = 1,
             lastReminderTimeMillis = 100_000L,
-            lastReminderUsageMillis = 10 * MINUTE,
             currentState = EnforcementState.REMINDER_SENT
         )
 
-        val wallTimeOnly = evaluator.evaluate(
+        val beforeCadence = evaluator.evaluate(
             session = firstSent,
             isForeground = true,
             currentUsageMillis = 10 * MINUTE,
@@ -64,23 +63,23 @@ class ReminderEscalationEvaluatorTest {
             ignoredLimit = 3,
             dailyLimitMinutes = 10,
             reminderIntervalMinutes = 3,
-            now = 100_000L + 60 * MINUTE
+            now = 100_000L + 2 * MINUTE
         )
-        assertTrue(wallTimeOnly.second is EscalationDecision.NoAction)
+        assertTrue(beforeCadence.second is EscalationDecision.NoAction)
 
-        val moreForegroundUse = evaluator.evaluate(
+        val afterCadence = evaluator.evaluate(
             session = firstSent,
             isForeground = true,
-            currentUsageMillis = 13 * MINUTE,
+            currentUsageMillis = 10 * MINUTE,
             intervalMinutes = 5,
             ignoredLimit = 3,
             dailyLimitMinutes = 10,
             reminderIntervalMinutes = 3,
-            now = 110_000L
+            now = 100_000L + 3 * MINUTE
         )
-        assertTrue(moreForegroundUse.second is EscalationDecision.SendReminder)
-        assertEquals(2, (moreForegroundUse.second as EscalationDecision.SendReminder).reminderNumber)
-        assertEquals(0, moreForegroundUse.first.ignoredCount)
+        assertTrue(afterCadence.second is EscalationDecision.SendReminder)
+        assertEquals(2, (afterCadence.second as EscalationDecision.SendReminder).reminderNumber)
+        assertEquals(0, afterCadence.first.ignoredCount)
     }
 
     @Test
@@ -89,7 +88,6 @@ class ReminderEscalationEvaluatorTest {
             packageName = packageName,
             qualifyingUsageMillis = 5 * MINUTE,
             reminderCount = 1,
-            lastReminderUsageMillis = 5 * MINUTE,
             currentState = EnforcementState.REMINDER_SENT
         )
 
