@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.lifecycleScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -18,6 +19,13 @@ import com.example.doomscroller.domain.EnforcementEvent
 import com.example.doomscroller.domain.EnforcementManager
 import com.example.doomscroller.platform.PermissionManager
 import com.example.doomscroller.platform.UsageMonitoringService
+import com.example.doomscroller.notes.NotesRepository
+import com.example.doomscroller.notes.NoteReminderScheduler
+import com.example.doomscroller.notes.NoteReminderWorker
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Calendar
 import com.example.doomscroller.ui.navigation.DoomscrollerNavGraph
 import com.example.doomscroller.ui.navigation.Screen
 import com.example.doomscroller.ui.theme.DoomscrollerTheme
@@ -111,6 +119,43 @@ class MainActivity : ComponentActivity() {
         val dest = intent.getStringExtra("destination")
         Log.i(TAG, "handleIntent: action=$action, dest=$dest")
 
+        // Accept shared text exports from agent/chat apps as local notes.
+        if (action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
+            val sharedText = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim()
+            if (!sharedText.isNullOrBlank()) {
+                lifecycleScope.launch {
+                    try {
+                        val note = withContext(Dispatchers.IO) {
+                            val reminderAt = Calendar.getInstance().apply {
+                                add(Calendar.DAY_OF_YEAR, 1)
+                                set(Calendar.HOUR_OF_DAY, 9)
+                                set(Calendar.MINUTE, 0)
+                                set(Calendar.SECOND, 0)
+                                set(Calendar.MILLISECOND, 0)
+                            }.timeInMillis
+                            NotesRepository(applicationContext).createTextNote(
+                                title = "Shared agent conversation",
+                                body = sharedText,
+                                reminderAtMillis = reminderAt
+                            )
+                        }
+                        withContext(Dispatchers.IO) {
+                            NoteReminderScheduler(applicationContext).schedule(note)
+                        }
+                        pendingDestination.value = Screen.Notes.route
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Could not save shared conversation as a note", e)
+                    }
+                }
+            }
+            return
+        }
+
+        if (action == NoteReminderWorker.ACTION_OPEN_NOTES || dest == "notes") {
+            pendingDestination.value = Screen.Notes.route
+            return
+        }
+
         val rawPackage = intent.getStringExtra("packageName") ?: ""
         val sanitizedPackage = if (rawPackage.matches(Regex("^[a-zA-Z0-9_.]+$"))) {
             rawPackage
@@ -123,7 +168,8 @@ class MainActivity : ComponentActivity() {
             val prefs = PreferencesManager(this)
             val session = prefs.getReminderSession(sanitizedPackage)
             val rule = prefs.getRule(sanitizedPackage)
-            if (rule != null && rule.isEnabled && (session.isEnforcementActive || session.isLearningGateCompleted)) {
+            val activePenalty = prefs.getActivePenalty(sanitizedPackage)
+            if (rule != null && rule.isEnabled && activePenalty != null && session.isEnforcementActive) {
                 pendingDestination.value = Screen.LearningGate.createRoute(sanitizedPackage)
             } else {
                 val anyActive = prefs.getActivePenalty()
@@ -136,10 +182,14 @@ class MainActivity : ComponentActivity() {
         } else if (action == "com.example.doomscroller.ACTION_INTERRUPTION" || dest == "interruption") {
             val prefs = PreferencesManager(this)
             val rule = prefs.getRule(sanitizedPackage)
-            if (rule != null && rule.isEnabled) {
+            val session = prefs.getReminderSession(sanitizedPackage)
+            val hasActiveIntervention = prefs.getPendingIntervention(sanitizedPackage) != null ||
+                prefs.getActivePenalty(sanitizedPackage) != null ||
+                session.isEnforcementActive
+            if (rule != null && rule.isEnabled && hasActiveIntervention) {
                 pendingDestination.value = Screen.Interruption.createRoute(sanitizedPackage)
             } else {
-                Log.w(TAG, "Ignored Interruption navigation for unmonitored package: $sanitizedPackage")
+                Log.w(TAG, "Ignored Interruption navigation without an active intervention: $sanitizedPackage")
             }
         }
     }
