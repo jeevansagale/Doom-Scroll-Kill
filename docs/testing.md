@@ -57,6 +57,23 @@ The current CI workflow runs unit tests and builds the debug APK. It does not ye
 5. Disable notification permission before a scheduled reminder. Confirm the job retries rather than silently dropping the reminder; re-enable permission and verify eventual delivery.
 6. Confirm Android battery restrictions may delay delivery beyond the chosen time.
 
+### Quick Recall notifications
+
+1. Create a text note with a future reminder and confirm its collapsed notification shows the title, short excerpt, source type, and estimated reading time.
+2. Expand the notification. Confirm the longer preview is readable and respects the 1,000-character cap.
+3. Tap the notification body. Confirm Quick Read opens the exact note rather than the general note list.
+4. Tap **Mark reviewed**. Confirm the note is marked reviewed, its unique WorkManager job is cancelled, and the notification is removed.
+5. Schedule a second note, tap **Snooze 1H**, and verify the reminder timestamp changes to approximately one hour later and the old notification is cancelled.
+6. Import a handwritten-page image. Confirm a bounded image preview is shown when supported and the external viewer can open the original attachment.
+7. Import a PDF. Confirm the first page is rendered as a notification preview when supported; confirm the detail screen can open the original PDF.
+8. Trigger at least two note reminders close together. Confirm child notifications are grouped under one summary and tapping a child still opens that exact note.
+9. Dismiss one child notification and confirm the summary no longer lists it.
+10. With a secure lock screen enabled, verify that only generic public-version notification text is visible. Note titles, excerpts, and images must remain private.
+11. Disable notifications or the Knowledge reminders channel. Confirm the note itself can still be saved, while reminder work retries rather than silently claiming delivery.
+12. Replay an action after a note is reviewed or deleted. Confirm it is a harmless no-op.
+
+The CI workflow does not run an emulator or Android instrumentation suite for these cases. Validate them on an emulator and a physical device before release.
+
 ## Android Digital Wellbeing comparison
 
 To compare usage tracking with Android's system metrics:
