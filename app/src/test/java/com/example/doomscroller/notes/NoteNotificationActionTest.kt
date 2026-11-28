@@ -45,4 +45,12 @@ class NoteNotificationActionTest {
     fun `snooze duration is fixed and not supplied by notification intent`() {
         assertEquals(60 * 60 * 1000L, NoteNotificationActionPolicy.SNOOZE_DURATION_MILLIS)
     }
+    @Test
+    fun `one due note stays standalone and two or more are grouped`() {
+        assertFalse(NoteNotificationGroupPolicy.shouldShowSummary(0))
+        assertFalse(NoteNotificationGroupPolicy.shouldShowSummary(1))
+        assertTrue(NoteNotificationGroupPolicy.shouldShowSummary(2))
+        assertTrue(NoteNotificationGroupPolicy.shouldShowSummary(5))
+    }
+
 }
