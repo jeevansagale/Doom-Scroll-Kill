@@ -73,6 +73,7 @@ import java.util.Locale
 @Composable
 fun NotesScreen(
     onBackClick: () -> Unit,
+    onNoteClick: (String) -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: NotesViewModel = viewModel()
 ) {
@@ -421,6 +422,7 @@ fun NotesScreen(
                 NoteCard(
                     note = note,
                     onOpenAttachment = { viewModel.openAttachment(note) },
+                    onOpenQuickRead = { onNoteClick(note.id) },
                     onReviewed = { viewModel.markReviewed(note.id) },
                     onDelete = { viewModel.deleteNote(note.id) }
                 )
@@ -454,6 +456,7 @@ private fun QuickScheduleButton(label: String, modifier: Modifier = Modifier, on
 private fun NoteCard(
     note: FocusNote,
     onOpenAttachment: () -> Unit,
+    onOpenQuickRead: () -> Unit,
     onReviewed: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -512,6 +515,18 @@ private fun NoteCard(
                 }
             }
             Spacer(modifier = Modifier.height(8.dp))
+            Button(
+                onClick = onOpenQuickRead,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(0.dp),
+                border = BorderStroke(1.dp, BauhausBlack),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = BauhausYellow,
+                    contentColor = BauhausBlack
+                )
+            ) {
+                Text("OPEN QUICK READ", fontWeight = FontWeight.Black)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!note.isReviewed) {
                     Button(
