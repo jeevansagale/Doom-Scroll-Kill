@@ -67,18 +67,21 @@ class NoteAttachmentPreviewLoader(context: Context) {
     private fun renderPdfFirstPage(file: File, maxDimension: Int): Bitmap? {
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
             PdfRenderer(descriptor).use { renderer ->
-                if (renderer.pageCount <= 0) return@use null
-                renderer.openPage(0).use { page ->
-                    val scale = min(
-                        maxDimension.toFloat() / page.width,
-                        maxDimension.toFloat() / page.height
-                    ).coerceAtMost(1f)
-                    val width = (page.width * scale).toInt().coerceAtLeast(1)
-                    val height = (page.height * scale).toInt().coerceAtLeast(1)
-                    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                    Canvas(bitmap).drawColor(Color.WHITE)
-                    page.render(bitmap, Rect(0, 0, width, height), null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                    bitmap
+                if (renderer.pageCount <= 0) {
+                    null
+                } else {
+                    renderer.openPage(0).use { page ->
+                        val scale = min(
+                            maxDimension.toFloat() / page.width,
+                            maxDimension.toFloat() / page.height
+                        ).coerceAtMost(1f)
+                        val width = (page.width * scale).toInt().coerceAtLeast(1)
+                        val height = (page.height * scale).toInt().coerceAtLeast(1)
+                        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                        Canvas(bitmap).drawColor(Color.WHITE)
+                        page.render(bitmap, Rect(0, 0, width, height), null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        bitmap
+                    }
                 }
             }
         }
