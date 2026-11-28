@@ -74,7 +74,7 @@ object NoteNotificationContentBuilder {
             .replace(Regex("~~(.+?)~~"), "$1")
             .replace(Regex("(?<!\\*)\\*([^*]+)\\*(?!\\*)"), "$1")
             .replace(Regex("(?<!_)_([^_]+)_(?!_)"), "$1")
-            .replace('`', ' ')
+            .replace("`", "")
             .replace(Regex("(?m)^\\s*[-*+]\\s+"), "• ")
             .replace(Regex("(?m)^\\s*\\d+[.)]\\s+"), "• ")
             .replace(Regex("\\s+"), " ")
