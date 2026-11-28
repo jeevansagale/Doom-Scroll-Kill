@@ -36,6 +36,12 @@ object NoteNotificationCenter {
     fun show(context: Context, note: FocusNote): Boolean {
         val appContext = context.applicationContext
         val manager = NotificationManagerCompat.from(appContext)
+        val latestNote = NotesRepository(appContext).getNote(note.id)
+        if (latestNote == null || latestNote.isReviewed) {
+            manager.cancel(noteTag(note.id), notificationId(note.id))
+            refreshGroupSummary(appContext)
+            return true
+        }
         if (!canPost(appContext, manager)) return false
 
         createChannel(appContext)
@@ -60,14 +66,14 @@ object NoteNotificationCenter {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val content = NoteNotificationContentBuilder.build(note)
-        val previewBitmap = if (note.hasAttachment) {
-            NoteAttachmentPreviewLoader(appContext).load(note)
+        val content = NoteNotificationContentBuilder.build(latestNote)
+        val previewBitmap = if (latestNote.hasAttachment) {
+            NoteAttachmentPreviewLoader(appContext).load(latestNote)
         } else null
 
         val notification = buildChildNotification(
             context = appContext,
-            note = note,
+            note = latestNote,
             content = content,
             contentIntent = pendingIntent,
             previewBitmap = previewBitmap,
@@ -123,8 +129,27 @@ object NoteNotificationCenter {
         val notes = activeIds.mapNotNull { id ->
             NotesRepository(appContext).getNote(id)?.takeUnless { it.isReviewed }
         }
+        val liveIds = notes.map { it.id }.toSet()
+        activeIds.filterNot { it in liveIds }.forEach { staleId ->
+            NotificationManagerCompat.from(appContext).cancel(noteTag(staleId), notificationId(staleId))
+        }
         if (!NoteNotificationGroupPolicy.shouldShowSummary(notes.size)) {
             NotificationManagerCompat.from(appContext).cancel(GROUP_SUMMARY_TAG, GROUP_SUMMARY_ID)
+            notes.singleOrNull()?.let { remaining ->
+                val content = NoteNotificationContentBuilder.build(remaining)
+                val pending = openPendingIntent(appContext, remaining.id, notificationId(remaining.id))
+                val bitmap = if (remaining.hasAttachment) {
+                    NoteAttachmentPreviewLoader(appContext).load(remaining)
+                } else null
+                NotificationManagerCompat.from(appContext).notify(
+                    noteTag(remaining.id),
+                    notificationId(remaining.id),
+                    buildChildNotification(
+                        appContext, remaining, content, pending, bitmap,
+                        grouped = false, onlyAlertOnce = true
+                    )
+                )
+            }
             return
         }
 
