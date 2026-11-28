@@ -1,6 +1,7 @@
 package com.example.doomscroller.notes
 
 import android.content.Context
+import androidx.work.BackoffPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
@@ -21,6 +22,7 @@ class NoteReminderScheduler(context: Context) {
         val request = OneTimeWorkRequestBuilder<NoteReminderWorker>()
             .setInputData(workDataOf(NoteReminderWorker.KEY_NOTE_ID to note.id))
             .setInitialDelay(delayMillis, TimeUnit.MILLISECONDS)
+            .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.MINUTES)
             .build()
 
         workManager.enqueueUniqueWork(
