@@ -34,6 +34,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -70,6 +72,7 @@ fun NotesScreen(
     viewModel: NotesViewModel = viewModel()
 ) {
     val context = LocalContext.current
+    LaunchedEffect(Unit) { viewModel.refresh() }
     val notes by viewModel.notes.collectAsState()
     val errorMessage by viewModel.errorMessage.collectAsState()
 
@@ -97,7 +100,6 @@ fun NotesScreen(
     ) { uri: Uri? ->
         if (uri != null) {
             viewModel.importDocument(uri, reminderAt)
-            viewModel.refresh()
         }
     }
 
@@ -273,6 +275,10 @@ fun NotesScreen(
                         text = "REMIND ME",
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
                         color = BauhausBlack
+                    )
+                    Text(
+                        text = "Android may deliver reminders shortly after the selected time due to battery and background scheduling policies.",
+                        style = MaterialTheme.typography.bodySmall.copy(color = BauhausBlack.copy(alpha = 0.65f))
                     )
                     Text(
                         text = formatReminder(reminderAt),
