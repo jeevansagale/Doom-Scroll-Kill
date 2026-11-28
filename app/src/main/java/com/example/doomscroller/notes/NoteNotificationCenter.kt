@@ -99,7 +99,7 @@ object NoteNotificationCenter {
             }
             .distinct()
 
-        if (activeIds.size < 2) {
+        if (!NoteNotificationGroupPolicy.shouldShowSummary(activeIds.size)) {
             NotificationManagerCompat.from(appContext).cancel(GROUP_SUMMARY_TAG, GROUP_SUMMARY_ID)
             activeIds.firstOrNull()?.let { noteId ->
                 val note = NotesRepository(appContext).getNote(noteId)
@@ -123,7 +123,7 @@ object NoteNotificationCenter {
         val notes = activeIds.mapNotNull { id ->
             NotesRepository(appContext).getNote(id)?.takeUnless { it.isReviewed }
         }
-        if (notes.size < 2) {
+        if (!NoteNotificationGroupPolicy.shouldShowSummary(notes.size)) {
             NotificationManagerCompat.from(appContext).cancel(GROUP_SUMMARY_TAG, GROUP_SUMMARY_ID)
             return
         }
