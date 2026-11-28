@@ -167,6 +167,7 @@ fun NotesScreen(
         modifier = modifier
             .fillMaxSize()
             .background(BauhausCanvas)
+            .safeDrawingPadding()
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
