@@ -72,10 +72,9 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openAttachment(note: FocusNote) {
-        viewModelScope.launch(Dispatchers.IO) {
-            if (!repository.openAttachment(note)) {
-                _errorMessage.value = "No compatible app could open this attachment."
-            }
+        // FileProvider and ACTION_VIEW are invoked directly from the user's tap on the UI thread.
+        if (!repository.openAttachment(note)) {
+            _errorMessage.value = "No compatible app could open this attachment."
         }
     }
 
