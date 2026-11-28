@@ -45,9 +45,14 @@ The **Recall Library** gives useful material a reason to come back.
 - Import `.txt`, Markdown, JSON, PDF, and image files.
 - Keep a photo of a handwritten page as an attachment.
 - Schedule a reminder to review the item tomorrow, in a few days, next week, or at a chosen date and time.
+- Read note-aware previews directly in expanded notifications, with approximate reading time for text.
+- Open the exact saved note in Quick Read instead of searching the library.
+- Mark a note as revisited or snooze it for one hour from its notification.
+- See rendered image or PDF first-page previews where Android can decode the attachment.
+- Group multiple due-note notifications and keep private content hidden on secure lock screens by default.
 - Mark an item as revisited or remove it when it is no longer useful.
 
-Text and attachments are stored locally in the app's private storage. Scheduled reminders use WorkManager and may be delivered shortly after the selected time depending on Android background and battery policies. Handwritten pages are stored as images; the app does not currently perform handwriting OCR.
+Text and attachments are stored locally in the app's private storage. Scheduled reminders use WorkManager and may be delivered shortly after the selected time depending on Android background and battery policies. Handwritten pages are stored as images; the app does not perform handwriting OCR. PDF previews render the first page locally; PDF text is not extracted.
 
 ### Discover with intention
 
