@@ -315,8 +315,8 @@ class ReminderEscalationEvaluator {
     }
 
     /**
-     * Automatic transition to NO_ACK state upon 60-second deadline expiration without acknowledgment.
-     * Immediately activates the configured restriction and prepares learning questions.
+     * Records a missed reminder at the 60-second deadline. Restriction activates only
+     * when the configured consecutive ignored-reminder threshold is reached.
      */
     fun transitionToNoAck(
         session: ReminderSession,
