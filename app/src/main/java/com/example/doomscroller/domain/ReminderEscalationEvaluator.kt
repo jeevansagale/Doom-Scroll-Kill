@@ -79,215 +79,120 @@ class ReminderEscalationEvaluator {
         ignoredLimit: Int,
         restrictionDurationMinutes: Int = 5,
         pendingIntervention: PendingIntervention? = null,
-        now: Long = System.currentTimeMillis()
+        now: Long = System.currentTimeMillis(),
+        dailyLimitMinutes: Int = intervalMinutes,
+        reminderIntervalMinutes: Int = intervalMinutes
     ): Pair<ReminderSession, EscalationDecision> {
-        val intervalMillis = intervalMinutes * 60 * 1000L
-        val penaltyCooldownMillis = (if (restrictionDurationMinutes in 1..1440) restrictionDurationMinutes else 5) * 60 * 1000L
+        val dailyLimitMillis = dailyLimitMinutes.coerceIn(1, 300) * 60 * 1000L
+        val reminderIntervalMillis = reminderIntervalMinutes.coerceIn(1, 60) * 60 * 1000L
+        val penaltyCooldownMillis =
+            (if (restrictionDurationMinutes in 1..1440) restrictionDurationMinutes else 5) * 60 * 1000L
+        val safeIgnoredLimit = ignoredLimit.coerceIn(1, 10)
 
-        // 1. If currently in enforcement / cooldown / learning gate / NO_ACK
-        if (session.isEnforcementActive || session.currentState == EnforcementState.COOLDOWN ||
+        // An active restriction is released only after BOTH conditions are satisfied.
+        if (session.isEnforcementActive ||
+            session.currentState == EnforcementState.COOLDOWN ||
             session.currentState == EnforcementState.NO_ACK ||
             session.currentState == EnforcementState.LEARNING_GATE_REQUIRED ||
             session.currentState == EnforcementState.LEARNING_GATE_IN_PROGRESS ||
-            session.currentState == EnforcementState.LEARNING_GATE_COMPLETED) {
-
-            val isTimerExpired = now >= session.enforcementEndTimeMillis
-            val isLearningCompleted = session.isLearningGateCompleted
-
-            // The restriction remains active until BOTH the configured penalty duration has elapsed
-            // AND the learning gate is successfully completed.
-            if (isTimerExpired && isLearningCompleted) {
+            session.currentState == EnforcementState.LEARNING_GATE_COMPLETED
+        ) {
+            val cooldownElapsed = now >= session.enforcementEndTimeMillis
+            if (cooldownElapsed && session.isLearningGateCompleted) {
                 logTransition(
                     session.packageName,
                     session.currentState,
                     EnforcementState.RESTRICTION_RELEASED,
-                    "Dual conditions satisfied: penalty cooldown elapsed ($now >= ${session.enforcementEndTimeMillis}) and learning gate completed"
-                )
-                logTransition(
-                    session.packageName,
-                    EnforcementState.RESTRICTION_RELEASED,
-                    EnforcementState.RECOVERED,
-                    "Resetting baseline to current usage ($currentUsageMillis ms) and resuming monitoring cycle"
-                )
-                logTransition(
-                    session.packageName,
-                    EnforcementState.RECOVERED,
-                    EnforcementState.MONITORING,
-                    "Resuming active monitoring"
+                    "Cooldown elapsed and learning gate completed"
                 )
                 val resetSession = ReminderSession(
                     packageName = session.packageName,
-                    qualifyingUsageMillis = currentUsageMillis, // Set new baseline after penalty
-                    reminderCount = 0,
-                    ignoredCount = 0,
-                    lastReminderTimeMillis = 0L,
-                    isAcknowledged = false,
-                    isEnforcementActive = false,
-                    enforcementStartTimeMillis = 0L,
-                    enforcementEndTimeMillis = 0L,
-                    currentState = EnforcementState.MONITORING,
-                    hasEnforcedThisEpisode = false,
-                    activeQuoteId = null,
-                    learningQuestions = emptyList(),
-                    answeredQuestions = emptyList(),
-                    isLearningGateCompleted = false
+                    qualifyingUsageMillis = currentUsageMillis,
+                    lastReminderUsageMillis = currentUsageMillis,
+                    currentState = EnforcementState.MONITORING
                 )
                 return resetSession to EscalationDecision.PenaltyExpired(session.packageName)
-            } else {
-                // Restriction remains active: update state reflection if needed
-                val targetState = when {
-                    session.isLearningGateCompleted -> EnforcementState.LEARNING_GATE_COMPLETED
-                    session.answeredQuestions.isNotEmpty() -> EnforcementState.LEARNING_GATE_IN_PROGRESS
-                    session.hasEnforcedThisEpisode -> EnforcementState.LEARNING_GATE_REQUIRED
-                    else -> session.currentState
-                }
-                val updatedSession = if (session.currentState != targetState) {
-                    session.copy(currentState = targetState)
-                } else session
-                return updatedSession to EscalationDecision.NoAction
             }
+
+            val targetState = when {
+                session.isLearningGateCompleted -> EnforcementState.LEARNING_GATE_COMPLETED
+                session.answeredQuestions.isNotEmpty() -> EnforcementState.LEARNING_GATE_IN_PROGRESS
+                session.hasEnforcedThisEpisode -> EnforcementState.LEARNING_GATE_REQUIRED
+                else -> session.currentState
+            }
+            return session.copy(currentState = targetState) to EscalationDecision.NoAction
         }
 
-        // 1.5. Evaluate Pending 60-Second Acknowledgment Deadline
-        if (pendingIntervention != null && !pendingIntervention.isAcknowledged && !pendingIntervention.isTimedOut) {
-            if (now >= pendingIntervention.deadlineMillis) {
-                logTransition(
-                    session.packageName,
-                    session.currentState,
-                    EnforcementState.NO_ACK,
-                    "60-second acknowledgment deadline elapsed without user acknowledgment (eventId=${pendingIntervention.eventId}). Transitioning automatically to NO_ACK."
-                )
-                return transitionToNoAck(
+        // A reminder is ignored only when its delivered notification's acknowledgment
+        // deadline expires. A failed or rate-limited notification must never create a penalty.
+        if (pendingIntervention != null &&
+            !pendingIntervention.isAcknowledged &&
+            !pendingIntervention.isTimedOut
+        ) {
+            return if (now >= pendingIntervention.deadlineMillis) {
+                transitionToNoAck(
                     session = session,
                     eventId = pendingIntervention.eventId,
                     now = now,
-                    restrictionDurationMinutes = restrictionDurationMinutes
+                    restrictionDurationMinutes = restrictionDurationMinutes,
+                    ignoredLimit = safeIgnoredLimit
                 )
             } else {
-                // Still counting down within the 60-second deadline
-                return session to EscalationDecision.NoAction
+                session to EscalationDecision.NoAction
             }
         }
 
-        // 2. If app is NOT in the foreground
-        if (!isForeground) {
-            // Timer and counters do not increment when app is in the background or user switches away
+        if (!isForeground) return session to EscalationDecision.NoAction
+
+        // The per-app limit is the daily quota. The global reminder interval controls
+        // how much additional foreground usage must pass before another reminder.
+        if (currentUsageMillis < dailyLimitMillis) {
             return session to EscalationDecision.NoAction
         }
 
-        // 3. App is currently in the foreground
-        // First Reminder check: has usage reached X minutes?
-        val cycleUsage = (currentUsageMillis - session.qualifyingUsageMillis).coerceAtLeast(0L)
-        if (session.reminderCount == 0) {
-            if (cycleUsage >= intervalMillis || currentUsageMillis >= intervalMillis) {
-                val eventId = java.util.UUID.randomUUID().toString()
-                val deadlineMillis = now + ACKNOWLEDGMENT_TIMEOUT_MILLIS
-                // First reminder reached: MONITORING -> INTERVENTION_ACTIVE
-                logTransition(
-                    session.packageName,
-                    session.currentState,
-                    EnforcementState.REMINDER_DUE,
-                    "Foreground usage reached configured interval of $intervalMinutes min ($currentUsageMillis ms). Starting 60s acknowledgment deadline."
-                )
-                val newSession = session.copy(
-                    reminderCount = 1,
-                    ignoredCount = 0,
-                    lastReminderTimeMillis = now,
-                    isAcknowledged = false,
-                    currentState = EnforcementState.REMINDER_DUE
-                )
-                return newSession to EscalationDecision.SendReminder(
-                    packageName = session.packageName,
-                    reminderNumber = 1,
-                    ignoredCount = 0,
-                    limitCount = ignoredLimit,
-                    intervalMinutes = intervalMinutes,
-                    eventId = eventId,
-                    deadlineMillis = deadlineMillis
-                )
-            } else {
-                return session to EscalationDecision.NoAction
+        val usageSinceBaseline = (currentUsageMillis - session.qualifyingUsageMillis).coerceAtLeast(0L)
+        val usageSinceLastReminder =
+            (currentUsageMillis - session.lastReminderUsageMillis).coerceAtLeast(0L)
+
+        val reminderDue = when {
+            session.reminderCount == 0 -> {
+                // On a fresh install, the first reminder fires as soon as the daily
+                // quota is reached. After a completed restriction, require new use.
+                session.qualifyingUsageMillis == 0L ||
+                    usageSinceBaseline >= reminderIntervalMillis
             }
+            else -> usageSinceLastReminder >= reminderIntervalMillis
         }
 
-        // Subsequent Reminder & Ignored Limit check:
-        // Has another interval elapsed while continuing to use the monitored app without acknowledging?
-        val elapsedSinceLastReminder = now - session.lastReminderTimeMillis
-        if (elapsedSinceLastReminder >= intervalMillis) {
-            // Sustained use beyond the next interval without acknowledging -> previous reminder was IGNORED
-            val newIgnoredCount = session.ignoredCount + 1
+        if (!reminderDue) return session to EscalationDecision.NoAction
 
-            if (newIgnoredCount >= ignoredLimit) {
-                // Escalation limit reached: REMINDER_SENT / INTERVENTION_ACTIVE -> ESCALATION_DUE -> ENFORCING
-                logTransition(
-                    session.packageName,
-                    session.currentState,
-                    EnforcementState.ESCALATION_DUE,
-                    "Ignored reminder limit reached: $newIgnoredCount >= $ignoredLimit"
-                )
-                logTransition(
-                    session.packageName,
-                    EnforcementState.ESCALATION_DUE,
-                    EnforcementState.ENFORCING,
-                    "Activating penalty enforcement ($restrictionDurationMinutes min) and selecting learning questions"
-                )
-                val penaltyEnd = now + penaltyCooldownMillis
-                val selectedQuote = MotivationalQuoteEngine.getQuoteForPackage(
-                    session.packageName,
-                    excludeId = session.activeQuoteId
-                ).id
-                val selectedQuestions = QuestionBank.selectDistinctQuestions(2).map { it.id }
+        val reminderNumber = session.reminderCount + 1
+        val eventId = java.util.UUID.randomUUID().toString()
+        val deadlineMillis = now + ACKNOWLEDGMENT_TIMEOUT_MILLIS
+        val updatedSession = session.copy(
+            reminderCount = reminderNumber,
+            lastReminderTimeMillis = now,
+            lastReminderUsageMillis = currentUsageMillis,
+            isAcknowledged = false,
+            currentState = EnforcementState.REMINDER_DUE
+        )
 
-                val escalatedSession = session.copy(
-                    ignoredCount = newIgnoredCount,
-                    isEnforcementActive = true,
-                    enforcementStartTimeMillis = now,
-                    enforcementEndTimeMillis = penaltyEnd,
-                    currentState = EnforcementState.ENFORCING,
-                    hasEnforcedThisEpisode = false,
-                    activeQuoteId = selectedQuote,
-                    learningQuestions = selectedQuestions,
-                    answeredQuestions = emptyList(),
-                    isLearningGateCompleted = false
-                )
-                return escalatedSession to EscalationDecision.TriggerEnforcement(
-                    packageName = session.packageName,
-                    ignoredCount = newIgnoredCount,
-                    penaltyEndTimeMillis = penaltyEnd,
-                    reason = "ESCALATION_LIMIT_REACHED"
-                )
-            } else {
-                // Next repeat reminder: REMINDER_SENT -> INTERVENTION_ACTIVE
-                val nextReminderNumber = session.reminderCount + 1
-                val eventId = java.util.UUID.randomUUID().toString()
-                val deadlineMillis = now + ACKNOWLEDGMENT_TIMEOUT_MILLIS
-                logTransition(
-                    session.packageName,
-                    session.currentState,
-                    EnforcementState.INTERVENTION_ACTIVE,
-                    "Repeat interval elapsed: sending reminder #$nextReminderNumber (ignored=$newIgnoredCount/$ignoredLimit). Starting 60s deadline."
-                )
-                val newSession = session.copy(
-                    reminderCount = nextReminderNumber,
-                    ignoredCount = newIgnoredCount,
-                    lastReminderTimeMillis = now,
-                    isAcknowledged = false,
-                    currentState = EnforcementState.REMINDER_DUE
-                )
-                return newSession to EscalationDecision.SendReminder(
-                    packageName = session.packageName,
-                    reminderNumber = nextReminderNumber,
-                    ignoredCount = newIgnoredCount,
-                    limitCount = ignoredLimit,
-                    intervalMinutes = intervalMinutes,
-                    eventId = eventId,
-                    deadlineMillis = deadlineMillis
-                )
-            }
-        }
+        logTransition(
+            session.packageName,
+            session.currentState,
+            EnforcementState.REMINDER_DUE,
+            "Daily quota reached; sending reminder #$reminderNumber with a 60-second acknowledgment window"
+        )
 
-        // Within interval, no action needed
-        return session to EscalationDecision.NoAction
+        return updatedSession to EscalationDecision.SendReminder(
+            packageName = session.packageName,
+            reminderNumber = reminderNumber,
+            ignoredCount = session.ignoredCount,
+            limitCount = safeIgnoredLimit,
+            intervalMinutes = reminderIntervalMinutes,
+            eventId = eventId,
+            deadlineMillis = deadlineMillis
+        )
     }
 
     /**
@@ -417,32 +322,42 @@ class ReminderEscalationEvaluator {
         session: ReminderSession,
         eventId: String,
         now: Long = System.currentTimeMillis(),
-        restrictionDurationMinutes: Int = 5
-    ): Pair<ReminderSession, EscalationDecision.TriggerEnforcement> {
+        restrictionDurationMinutes: Int = 5,
+        ignoredLimit: Int = 3
+    ): Pair<ReminderSession, EscalationDecision> {
         val newIgnoredCount = session.ignoredCount + 1
-        val penaltyCooldownMillis = (if (restrictionDurationMinutes in 1..1440) restrictionDurationMinutes else 5) * 60 * 1000L
-        val penaltyEnd = now + penaltyCooldownMillis
+        val safeIgnoredLimit = ignoredLimit.coerceIn(1, 10)
 
-        logTransition(
-            session.packageName,
-            session.currentState,
-            EnforcementState.NO_ACK,
-            "No acknowledgment received within 60s deadline (eventId=$eventId). Automatic transition to NO_ACK."
-        )
-        logTransition(
-            session.packageName,
-            EnforcementState.NO_ACK,
-            EnforcementState.ENFORCING,
-            "Activating penalty restriction for $restrictionDurationMinutes minutes ($penaltyEnd)"
-        )
+        if (newIgnoredCount < safeIgnoredLimit) {
+            logTransition(
+                session.packageName,
+                session.currentState,
+                EnforcementState.MONITORING,
+                "Reminder acknowledgment expired (eventId=$eventId); ignored $newIgnoredCount/$safeIgnoredLimit"
+            )
+            return session.copy(
+                ignoredCount = newIgnoredCount,
+                isAcknowledged = false,
+                currentState = EnforcementState.MONITORING
+            ) to EscalationDecision.NoAction
+        }
 
+        val safeDuration = if (restrictionDurationMinutes in 1..1440) restrictionDurationMinutes else 5
+        val penaltyEnd = now + safeDuration * 60 * 1000L
         val selectedQuote = MotivationalQuoteEngine.getQuoteForPackage(
             session.packageName,
             excludeId = session.activeQuoteId
         ).id
         val selectedQuestions = QuestionBank.selectDistinctQuestions(2).map { it.id }
 
-        val escalatedSession = session.copy(
+        logTransition(
+            session.packageName,
+            session.currentState,
+            EnforcementState.NO_ACK,
+            "Ignored reminder threshold reached ($newIgnoredCount/$safeIgnoredLimit); activating $safeDuration-minute restriction"
+        )
+
+        val enforcedSession = session.copy(
             ignoredCount = newIgnoredCount,
             isEnforcementActive = true,
             enforcementStartTimeMillis = now,
@@ -455,11 +370,11 @@ class ReminderEscalationEvaluator {
             isLearningGateCompleted = false
         )
 
-        return escalatedSession to EscalationDecision.TriggerEnforcement(
+        return enforcedSession to EscalationDecision.TriggerEnforcement(
             packageName = session.packageName,
             ignoredCount = newIgnoredCount,
             penaltyEndTimeMillis = penaltyEnd,
-            reason = "NO_ACK_TIMEOUT"
+            reason = "NO_ACK_THRESHOLD_REACHED"
         )
     }
 
