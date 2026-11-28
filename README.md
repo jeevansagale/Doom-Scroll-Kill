@@ -1,151 +1,180 @@
 # Doom-Scroll-Kill
 
 <p align="center">
-  <img src="app_logo.png" alt="DoomScroller app logo" width="180" />
+  <img src="app_logo.png" alt="Doomscroller logo" width="150" />
 </p>
 
 <p align="center">
-  <strong>An Android digital-wellbeing app that helps interrupt intentional app-use limits with reminders, escalation, and cooldowns.</strong>
+  <strong>Take back your attention. Bring your best ideas back.</strong>
+</p>
+
+<p align="center">
+  An Android digital-wellbeing app that combines per-app usage limits, firm interruption rules, and scheduled reminders to revisit the things you actually want to learn.
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Platform-Android-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android" />
-  <img src="https://img.shields.io/badge/Language-Kotlin-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin" />
+  <img src="https://img.shields.io/badge/Language-Kotlin-7F52FF?style=flat-square&logo=kotlin" alt="Kotlin" />
   <img src="https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4?style=flat-square" alt="Jetpack Compose" />
+  <img src="https://img.shields.io/badge/Storage-Local--first-1A1A1A?style=flat-square" alt="Local first" />
 </p>
 
 ---
 
-## Overview
+## Why it exists
 
-Doom-Scroll-Kill is an Android application for setting usage rules on selected apps. It reads Android usage events, tracks qualifying foreground usage, and responds to configured limits with reminders and escalating interventions.
+A screen-time counter tells you where your attention went. Doom-Scroll-Kill is designed to help you decide what happens next.
 
-The project explores the practical constraints of building a digital-wellbeing tool on Android: usage-access permissions, background execution, notification delivery, app lifecycle changes, and persistent enforcement state.
+Set boundaries for distracting apps, get a clear interruption when you cross them, and turn recovered time into intentional learning. Save a useful agent conversation, a study note, a PDF, or a photo of a handwritten page; schedule a reminder to return to it.
 
-## Features
+## What it does
 
-- **Per-app rules:** Select apps to monitor and configure their usage limits.
-- **Usage tracking:** Uses `UsageStatsManager` and usage events, with a daily-statistics fallback when event data is unavailable.
-- **Reminder policy:** Configurable reminder interval, rolling notification cap, and ignored-reminder threshold.
-- **Escalation flow:** Tracks reminder and intervention states, with configurable cooldown duration.
-- **Learning gate:** Includes a short question-based step as part of the intervention flow.
-- **Usage history and dashboard:** Displays tracked usage and intervention state.
-- **Content discovery:** Offers curated learning content, with live YouTube search when an API key is configured.
-- **Local preferences:** Rules and session state are persisted using Android SharedPreferences.
+### Set boundaries
 
-## How It Works
+- **Per-app daily quotas** for the applications you choose to monitor.
+- **Foreground usage tracking** based on Android usage events, with explicit permission and unavailable states.
+- **Configurable reminder policy**, including the reminder interval, rolling notification cap, and number of ignored reminders before a restriction activates.
+- **Two-part restriction release:** the cooldown must finish and the user must complete the short learning gate.
+- **User-controlled escape paths:** leave the distracting app or open a destination app you configured.
+
+### Build a recall habit
+
+The **Recall Library** gives useful material a reason to come back.
+
+- Paste text or share a conversation from an agent/chat app into Doomscroller.
+- Import `.txt`, Markdown, JSON, PDF, and image files.
+- Keep a photo of a handwritten page as an attachment.
+- Schedule a reminder to review the item tomorrow, in a few days, next week, or at a chosen date and time.
+- Mark an item as revisited or remove it when it is no longer useful.
+
+Text and attachments are stored locally in the app's private storage. Scheduled reminders use WorkManager and may be delivered shortly after the selected time depending on Android background and battery policies. Handwritten pages are stored as images; the app does not currently perform handwriting OCR.
+
+### Discover with intention
+
+- Browse a small curated catalogue of educational resources.
+- Instagram links open the selected topic or creator directly.
+- Discovery is offline-first; it does not run live YouTube search or send usage data to a server.
+
+## How the focus loop works
 
 ```text
-Selected Applications
-        |
-        v
-Android Usage Events
-        |
-        v
-Usage Calculation
-        |
-        v
-Per-App Rule Evaluation
-        |
-        v
-Reminder / Intervention
-        |
-        v
-Learning Gate + Cooldown
-        |
-        v
-Session State Persistence
+Choose apps
+    |
+Set per-app daily quotas
+    |
+Track foreground usage
+    |
+Quota reached?
+    |
+Send reminder
+    |
+Acknowledged? ---- Yes ----> Reset ignored count
+    |
+    No
+    |
+Count ignored reminder
+    |
+Threshold reached?
+    |                 |
+   No                Yes
+    |                 |
+Wait for more         Start restriction
+foreground use        + learning gate
+                      |
+              Cooldown + 2 answers
+                      |
+                Resume monitoring
 ```
 
-## Platform Notes
+## Privacy and permissions
 
-Android controls how third-party apps can observe usage and present interruptions. This project relies on user-granted Usage Access and notification/overlay capabilities where applicable. It does not silently terminate other applications.
+Doomscroller is local-first.
 
-Actual interruption behavior depends on Android version, device manufacturer, permission state, and background-execution restrictions. Grant only the permissions required by the features you choose to use.
+- Usage records, rules, note text, and note attachments are stored on the device.
+- Notes are stored in a local SQLite database; attachments are copied to the app-private files directory.
+- The app does not request the Android `INTERNET` permission.
+- Notes and usage data are excluded from Android automatic backup.
+- Imported files are selected through Android's system document picker.
+- Sharing a text conversation creates a local note; it is not uploaded.
 
-## Tech Stack
+The app needs **Usage Access** to read app-usage events. Notification permission is needed for reminders. Overlay permission is optional and affects direct interruption presentation on supported devices.
 
-| Component | Technology |
-|---|---|
-| Language | Kotlin |
-| UI | Jetpack Compose, Material 3 |
-| State and concurrency | Android lifecycle components, Kotlin coroutines |
-| Usage data | Android `UsageStatsManager`, `UsageEvents` |
-| Notifications | Android `NotificationManager` |
-| Persistence | SharedPreferences |
-| Build | Gradle, Android Gradle Plugin |
+Doomscroller does not silently terminate other applications or bypass Android permission controls. Interruption behaviour varies by Android version and device manufacturer.
 
-## Requirements
+## Build and test
 
-- Android Studio with a compatible Android SDK.
-- JDK compatible with the Gradle 9.5 wrapper.
-- Android device or emulator. Usage monitoring and interruption behavior should be validated on a physical device.
-- Usage Access permission for app-usage tracking.
-
-The Android module currently declares `minSdk 28`, `compileSdk 37`, and `targetSdk 37`.
-
-## Build
+The repository uses Gradle 9.5 and a Java 25 Gradle daemon toolchain.
 
 ```bash
 git clone https://github.com/jeevansagale/Doom-Scroll-Kill.git
 cd Doom-Scroll-Kill
 
-# Run local unit tests
+# Unit tests
 ./gradlew testDebugUnitTest
 
-# Build a debug APK
+# Debug APK
 ./gradlew assembleDebug
+
+# Release APK
+./gradlew assembleRelease
 ```
 
-The debug APK is generated under `app/build/outputs/apk/debug/`.
+The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`.
 
-## Tests
-
-The repository includes unit tests for rule evaluation, reminder escalation, enforcement state, notification rate limiting, usage tracking, discovery caching, and related edge cases. Instrumentation tests are also present.
-
-Run the local unit-test suite with:
-
-```bash
-./gradlew testDebugUnitTest
-```
-
-## Repository Structure
+## Architecture
 
 ```text
 app/src/main/java/com/example/doomscroller/
-├── data/          # Preferences, usage data, and repositories
-├── domain/        # Rule evaluation and enforcement logic
-├── feature/       # Content discovery
-├── platform/      # Android services and permissions
-├── ui/            # Screens, navigation, and app state
-└── MainActivity.kt
+├── data/          # Preferences, app catalogue, usage data
+├── domain/        # Rules, reminder policy, escalation state machine
+├── feature/       # Curated topic discovery
+├── notes/         # Local notes database, file imports, reminder worker
+├── platform/      # Android services, permissions, notifications
+└── ui/            # Compose screens, navigation, app state
 ```
 
-## Configuration
+Key implementation details:
 
-The YouTube content-discovery feature can use a YouTube Data API key. Without a key, the app falls back to curated content. Do not commit personal API keys or secrets to the repository.
+| Concern | Implementation |
+|---|---|
+| App usage | `UsageStatsManager` and `UsageEvents` |
+| Rule and session state | Kotlin domain models + SharedPreferences |
+| Note storage | SQLite + app-private attachment files |
+| Note reminders | AndroidX WorkManager |
+| UI | Jetpack Compose + Material 3 |
+| Build | Gradle 9.5, Android Gradle Plugin 9.3.3, Kotlin 2.2.10 |
 
-## Current Limitations
+## Current limitations
 
-- Usage data depends on Android's reporting APIs and granted permissions.
-- Background execution and interruption presentation vary across Android versions and device vendors.
-- Instagram discovery uses curated topic links and creator suggestions; it is not live keyword search through an official public consumer API.
-- YouTube live search requires a configured API key and is subject to API quota limits.
+- Usage data is only available when Android Usage Access is granted.
+- OEM battery policies may delay background polling and note reminders.
+- Handwritten notes are stored as images; there is no OCR or handwriting transcription yet.
+- PDF and image attachments open in an external viewer.
+- There is no cloud sync, account system, or cross-device backup.
+- The educational discovery catalogue is curated and offline; live YouTube API search is not enabled.
+- Overlay presentation depends on user permission and Android restrictions.
+
+## Contributing
+
+Run the unit tests and debug build before submitting changes. Keep reminders honest: a notification that was not successfully posted must never be counted as ignored or trigger a restriction.
+
+See [AGENTS.md](AGENTS.md) and [docs/testing.md](docs/testing.md) for development rules.
 
 ## License
 
-No license file is currently included. Unless a license is added, the repository should be treated as source available for viewing, not as granting general permission to reuse or redistribute the code.
-## Release Signing
+No license file is currently included. Until a license is added, this repository is source-available for viewing; it does not grant general permission to reuse or redistribute the code.
 
-Release builds are not signed with the Android debug key.
-To produce a signed release APK, provide these environment variables to Gradle:
+## Release signing
+
+Release builds are not signed with the Android debug key. To produce a signed release APK, provide these environment variables to Gradle:
 
 ```bash
 export ANDROID_KEYSTORE_PATH="/absolute/path/to/release-keystore.jks"
 export ANDROID_KEYSTORE_PASSWORD="<keystore-password>"
 export ANDROID_KEY_ALIAS="<key-alias>"
 export ANDROID_KEY_PASSWORD="<key-password>"
+
 ./gradlew assembleRelease
 ```
 
-If these variables are not all present, Gradle produces an unsigned release artifact. Keep the keystore and passwords outside the repository and store them in your CI secret manager when building releases.
+Without all four values, Gradle produces an unsigned release artifact. Keep keystores and passwords outside the repository.
