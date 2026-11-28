@@ -23,6 +23,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -53,9 +57,10 @@ fun NoteDetailScreen(
     viewModel: NotesViewModel = viewModel()
 ) {
     val note by viewModel.selectedNote.collectAsState()
+    var isLoading by remember(noteId) { mutableStateOf(true) }
 
     LaunchedEffect(noteId) {
-        viewModel.loadNote(noteId)
+        viewModel.loadNote(noteId) { isLoading = false }
     }
 
     Column(
@@ -90,6 +95,24 @@ fun NoteDetailScreen(
         }
 
         when {
+            isLoading -> {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(2.dp, BauhausBlack, RoundedCornerShape(0.dp)),
+                    shape = RoundedCornerShape(0.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        CircularProgressIndicator(color = BauhausBlue)
+                        Text("Loading your saved note…", color = BauhausBlack, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
             note == null -> {
                 Card(
                     modifier = Modifier
@@ -103,26 +126,28 @@ fun NoteDetailScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        CircularProgressIndicator(color = BauhausBlue)
                         Text(
-                            text = "Loading your saved note…",
+                            text = "This note is no longer available.",
                             color = BauhausBlack,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "If this note was deleted, return to your Recall Library.",
+                            text = "It may have been deleted. Return to your Recall Library to choose another note.",
                             color = BauhausBlack.copy(alpha = 0.65f),
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
                 }
             }
-            else -> NoteDetailContent(
-                note = note!!,
-                onOpenAttachment = { viewModel.openAttachment(note!!) },
-                onReviewed = { viewModel.markReviewed(noteId, onBackClick) },
-                onSnooze = { viewModel.snoozeOneHour(noteId, onBackClick) }
-            )
+            else -> {
+                val currentNote = note!!
+                NoteDetailContent(
+                    note = currentNote,
+                    onOpenAttachment = { viewModel.openAttachment(currentNote) },
+                    onReviewed = { viewModel.markReviewed(noteId, onBackClick) },
+                    onSnooze = { viewModel.snoozeOneHour(noteId, onBackClick) }
+                )
+            }
         }
     }
 }
