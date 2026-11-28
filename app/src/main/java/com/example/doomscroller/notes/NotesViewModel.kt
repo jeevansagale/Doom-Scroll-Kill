@@ -33,14 +33,17 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun loadNote(noteId: String) {
+    fun loadNote(noteId: String, onLoaded: (() -> Unit)? = null) {
+        _selectedNote.value = null
         if (!NoteNotificationActionPolicy.isValidNoteId(noteId)) {
-            _selectedNote.value = null
+            onLoaded?.invoke()
             return
         }
-        _selectedNote.value = null
-        viewModelScope.launch(Dispatchers.IO) {
-            _selectedNote.value = repository.getNote(noteId)
+        viewModelScope.launch {
+            _selectedNote.value = withContext(Dispatchers.IO) {
+                repository.getNote(noteId)
+            }
+            onLoaded?.invoke()
         }
     }
 
