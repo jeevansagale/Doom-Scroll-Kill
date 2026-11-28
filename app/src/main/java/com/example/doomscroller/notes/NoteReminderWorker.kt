@@ -37,6 +37,12 @@ class NoteReminderWorker(
         }
 
         createChannel()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (manager.getNotificationChannel(CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE) {
+                return Result.retry()
+            }
+        }
 
         val openNotesIntent = Intent(applicationContext, MainActivity::class.java).apply {
             action = ACTION_OPEN_NOTES
