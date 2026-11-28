@@ -8,7 +8,8 @@ data class FocusNote(
     val attachmentMimeType: String?,
     val createdAtMillis: Long,
     val reminderAtMillis: Long,
-    val reviewedAtMillis: Long?
+    val reviewedAtMillis: Long?,
+    val type: FocusNoteType = FocusNoteType.TEXT
 ) {
     val hasAttachment: Boolean
         get() = !attachmentPath.isNullOrBlank()
