@@ -94,8 +94,16 @@ class NotificationCoordinator(private val context: Context) {
         intervalMinutes: Int,
         eventId: String? = null
     ): Boolean {
-        if (!permissionManager.hasNotificationPermission()) {
-            Log.w(TAG, "POST_NOTIFICATIONS not granted. Cannot post reminder for $packageName")
+        if (!permissionManager.hasNotificationPermission() ||
+            !notificationManager.areNotificationsEnabled()
+        ) {
+            Log.w(TAG, "Notification permission or app notifications disabled. Cannot post reminder for $packageName")
+            return false
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            notificationManager.getNotificationChannel(CHANNEL_WARNINGS)?.importance == NotificationManager.IMPORTANCE_NONE
+        ) {
+            Log.w(TAG, "Warning channel disabled. Cannot post reminder for $packageName")
             return false
         }
 
