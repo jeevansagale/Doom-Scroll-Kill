@@ -50,6 +50,7 @@ class NotesRepository(context: Context) {
     }
 
     fun createTextNote(title: String, body: String, reminderAtMillis: Long): FocusNote {
+        require(reminderAtMillis > System.currentTimeMillis()) { "Choose a reminder time in the future." }
         val cleanBody = body.trim()
         require(cleanBody.isNotEmpty()) { "Add some text before saving this note." }
         require(cleanBody.length <= MAX_TEXT_CHARS) { "This note is too large. Keep text notes under 250,000 characters." }
@@ -70,6 +71,7 @@ class NotesRepository(context: Context) {
     }
 
     fun importDocument(uri: Uri, reminderAtMillis: Long): FocusNote {
+        require(reminderAtMillis > System.currentTimeMillis()) { "Choose a reminder time in the future." }
         val resolver = appContext.contentResolver
         val displayName = queryDisplayName(uri).ifBlank { "Imported note" }
         val mimeType = resolver.getType(uri)?.lowercase() ?: guessMimeType(displayName)
