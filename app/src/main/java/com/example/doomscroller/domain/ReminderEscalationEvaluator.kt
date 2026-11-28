@@ -108,7 +108,6 @@ class ReminderEscalationEvaluator {
                 val resetSession = ReminderSession(
                     packageName = session.packageName,
                     qualifyingUsageMillis = currentUsageMillis,
-                    lastReminderUsageMillis = currentUsageMillis,
                     currentState = EnforcementState.MONITORING
                 )
                 return resetSession to EscalationDecision.PenaltyExpired(session.packageName)
@@ -151,17 +150,13 @@ class ReminderEscalationEvaluator {
         }
 
         val usageSinceBaseline = (currentUsageMillis - session.qualifyingUsageMillis).coerceAtLeast(0L)
-        val usageSinceLastReminder =
-            (currentUsageMillis - session.lastReminderUsageMillis).coerceAtLeast(0L)
-
         val reminderDue = when {
             session.reminderCount == 0 -> {
-                // On a fresh install, the first reminder fires as soon as the daily
-                // quota is reached. After a completed restriction, require new use.
-                session.qualifyingUsageMillis == 0L ||
-                    usageSinceBaseline >= reminderIntervalMillis
+                // On a fresh install, notify as soon as the daily quota is reached.
+                // After a restriction, require some new monitored-app use before re-arming.
+                session.qualifyingUsageMillis == 0L || usageSinceBaseline >= reminderIntervalMillis
             }
-            else -> usageSinceLastReminder >= reminderIntervalMillis
+            else -> (now - session.lastReminderTimeMillis) >= reminderIntervalMillis
         }
 
         if (!reminderDue) return session to EscalationDecision.NoAction
@@ -172,7 +167,6 @@ class ReminderEscalationEvaluator {
         val updatedSession = session.copy(
             reminderCount = reminderNumber,
             lastReminderTimeMillis = now,
-            lastReminderUsageMillis = currentUsageMillis,
             isAcknowledged = false,
             currentState = EnforcementState.REMINDER_DUE
         )
