@@ -38,6 +38,7 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
             _selectedNote.value = null
             return
         }
+        _selectedNote.value = null
         viewModelScope.launch(Dispatchers.IO) {
             _selectedNote.value = repository.getNote(noteId)
         }
