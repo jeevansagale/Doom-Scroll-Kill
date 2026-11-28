@@ -14,6 +14,10 @@ import androidx.work.workDataOf
  */
 class NoteNotificationActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == NoteNotificationCenter.ACTION_NOTE_DISMISSED) {
+            NoteNotificationCenter.refreshGroupSummary(context.applicationContext)
+            return
+        }
         val action = NoteNotificationActionPolicy.parse(intent.action) ?: return
         val noteId = intent.getStringExtra(NoteNotificationWorker.KEY_NOTE_ID)
             ?: return
