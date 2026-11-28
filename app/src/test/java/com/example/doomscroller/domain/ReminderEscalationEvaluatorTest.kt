@@ -164,7 +164,6 @@ class ReminderEscalationEvaluatorTest {
             reminderCount = 3,
             ignoredCount = 2,
             lastReminderTimeMillis = 10_000L,
-            lastReminderUsageMillis = 12 * MINUTE,
             currentState = EnforcementState.REMINDER_SENT
         )
         val acknowledged = evaluator.acknowledge(session, now = 20_000L)
