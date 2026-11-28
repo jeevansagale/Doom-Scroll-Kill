@@ -57,6 +57,7 @@ data class ReminderSession(
     val reminderCount: Int = 0,
     val ignoredCount: Int = 0,
     val lastReminderTimeMillis: Long = 0L,
+    val lastReminderUsageMillis: Long = 0L,
     val isAcknowledged: Boolean = false,
     val isEnforcementActive: Boolean = false,
     val enforcementStartTimeMillis: Long = 0L,
@@ -361,6 +362,10 @@ class PreferencesManager(context: Context) : com.example.doomscroller.domain.Not
             val isLearningCompleted = if (parts.size >= 15) {
                 parts[14].toBooleanStrictOrNull() ?: false
             } else false
+            // Older sessions did not persist the usage point for the last reminder.
+            val lastReminderUsage = if (parts.size >= 16) {
+                parts[15].toLongOrNull() ?: usage
+            } else usage
 
             return ReminderSession(
                 packageName = pkg,
@@ -368,6 +373,7 @@ class PreferencesManager(context: Context) : com.example.doomscroller.domain.Not
                 reminderCount = count,
                 ignoredCount = ignored,
                 lastReminderTimeMillis = lastTime,
+                lastReminderUsageMillis = lastReminderUsage,
                 isAcknowledged = ack,
                 isEnforcementActive = active,
                 enforcementStartTimeMillis = start,
@@ -395,7 +401,7 @@ class PreferencesManager(context: Context) : com.example.doomscroller.domain.Not
         val serialized = "${session.packageName};${session.qualifyingUsageMillis};${session.reminderCount};" +
                 "${session.ignoredCount};${session.lastReminderTimeMillis};${session.isAcknowledged};" +
                 "${session.isEnforcementActive};${session.enforcementStartTimeMillis};${session.enforcementEndTimeMillis};" +
-                "${session.currentState.name};${session.hasEnforcedThisEpisode};$quoteStr;$questionsStr;$answeredStr;${session.isLearningGateCompleted}"
+                "${session.currentState.name};${session.hasEnforcedThisEpisode};$quoteStr;$questionsStr;$answeredStr;${session.isLearningGateCompleted};${session.lastReminderUsageMillis}"
         prefs.edit().putString("session_${session.packageName}", serialized).apply()
     }
 
