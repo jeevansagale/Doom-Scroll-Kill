@@ -2,7 +2,7 @@ package com.example.doomscroller.notes
 
 import com.example.doomscroller.ui.navigation.Screen
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NoteDetailRouteTest {
@@ -21,6 +21,6 @@ class NoteDetailRouteTest {
         } catch (_: IllegalArgumentException) {
             rejected = true
         }
-        assertFalse("Unexpected valid route from a path-like note ID", !rejected)
+        assertTrue("Path-like note ID should be rejected", rejected)
     }
 }
