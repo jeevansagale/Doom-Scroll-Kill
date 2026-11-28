@@ -32,7 +32,7 @@ class NoteNotificationActionReceiver : BroadcastReceiver() {
         val request = OneTimeWorkRequestBuilder<NoteNotificationActionWorker>()
             .setInputData(
                 workDataOf(
-                    NoteNotificationWorker.KEY_NOTE_ID to noteId,
+                    NoteReminderWorker.KEY_NOTE_ID to noteId,
                     NoteNotificationActionWorker.KEY_ACTION to action.name
                 )
             )
