@@ -59,7 +59,8 @@ class NotificationCoordinator(private val context: Context) {
 
     fun getNotificationId(packageName: String): Int {
         // Deterministic stable ID per package
-        return packageName.hashCode()
+        val id = packageName.hashCode() and 0x7FFFFFFF
+        return if (id == 0 || id == SERVICE_NOTIFICATION_ID) id + 1 else id
     }
 
     fun createServiceNotification(): Notification {
