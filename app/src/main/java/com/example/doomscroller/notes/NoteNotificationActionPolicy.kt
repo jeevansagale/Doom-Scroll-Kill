@@ -7,6 +7,10 @@ enum class NoteNotificationAction(val action: String) {
     SNOOZE_1H("com.example.doomscroller.ACTION_SNOOZE_NOTE_1H")
 }
 
+object NoteNotificationGroupPolicy {
+    fun shouldShowSummary(activeNotifications: Int): Boolean = activeNotifications >= 2
+}
+
 object NoteNotificationActionPolicy {
     const val SNOOZE_DURATION_MILLIS = 60 * 60 * 1000L
 
