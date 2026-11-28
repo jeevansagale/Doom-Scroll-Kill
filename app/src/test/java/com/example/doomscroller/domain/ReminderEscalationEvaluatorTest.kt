@@ -41,7 +41,7 @@ class ReminderEscalationEvaluatorTest {
         val reminder = atQuota.second as EscalationDecision.SendReminder
         assertEquals(1, reminder.reminderNumber)
         assertEquals(3, reminder.intervalMinutes)
-        assertEquals(10 * MINUTE, atQuota.first.lastReminderUsageMillis)
+        assertEquals(100_000L, atQuota.first.lastReminderTimeMillis)
         assertEquals(EnforcementState.REMINDER_DUE, atQuota.first.currentState)
     }
 
