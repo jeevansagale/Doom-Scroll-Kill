@@ -1,15 +1,42 @@
 # Doomscroller Developer & Agent Guidelines
 
-## Architecture & Testing
+## Product and design principles
 
-- **Testing Strategy**: Comprehensive unit, regression, and edge-case testing documentation is maintained in [docs/testing.md](docs/testing.md).
-- **Core Principles**:
-  - Bauhaus Visual Design: Strict adherence to `#F9F6F0` warm cream canvas, `#1A1A1A` high-contrast typography, primary color blocks (`#D32F2F` red, `#1976D2` blue, `#FBC02D` yellow), sharp 0.dp borders, and $\ge 48\text{ dp}$ accessible touch targets.
-  - Dual-Condition Enforcement: Monitored apps under restriction require both a 5-minute cooldown duration AND completion of 2 educational quiz questions.
-  - Security & Privacy: No external network transmission; strict intent validation for exported components; user authorization verification on every foreground change.
+- Build a **strict but respectful** digital-wellbeing tool. Use clear limits, calm explanations, and visible user-controlled exits. Do not shame the user.
+- Preserve the Bauhaus visual system: warm cream canvas, high-contrast typography, red/blue/yellow accents, square corners, visible borders, and accessible touch targets (at least 48 dp for primary controls).
+- Make the alternative to scrolling easy: users can save useful material and schedule a deliberate revisit.
+
+## Enforcement invariants
+
+- A per-app daily quota and the global reminder interval are different settings. Never use one value for both.
+- A reminder only starts an acknowledgment deadline after Android accepts the notification.
+- A notification blocked by permission, rate limiting, or a posting error is **not** an ignored reminder.
+- Each missed acknowledgment increments the consecutive ignored count once. Enforcement activates only when the configured threshold is reached.
+- Releasing a restriction requires both cooldown completion and learning-gate completion.
+- Use foreground usage deltas for reminder cadence; wall-clock time spent in another app must not count as additional monitored-app usage.
+- Validate external intents against an active pending intervention or active penalty. Do not let an arbitrary external intent manufacture an enforcement state.
+
+## Notes and privacy invariants
+
+- Notes, shared text, and attachments stay on-device. Do not add network transmission, telemetry, or cloud sync without an explicit product decision.
+- Imported files are copied into app-private storage; use FileProvider for read-only external viewing.
+- Supported imports: text, Markdown, JSON, PDF, and images. Handwritten pages are attachments; do not claim OCR or transcription.
+- Note reminders use unique WorkManager jobs. Reviewed or deleted notes must cancel their reminder work.
+- Scheduled notifications are inexact; account for Android background execution and notification permission.
+
+## Architecture and testing
+
+- `data/`: preferences and usage repositories.
+- `domain/`: deterministic rule and enforcement state machines.
+- `notes/`: local SQLite persistence, attachment import, scheduler, and reminder worker.
+- `platform/`: Android services, permissions, and notification delivery.
+- `ui/`: Compose screens and navigation.
+- Put domain policy in testable functions; keep Android API calls at the platform boundary.
 
 ## Commands
 
-- Run Unit Tests: `./gradlew testDebugUnitTest`
-- Build Debug APK: `./gradlew assembleDebug`
-- Build Release APK: `./gradlew assembleRelease`
+- Unit tests: `./gradlew testDebugUnitTest`
+- Debug APK: `./gradlew assembleDebug`
+- Release APK: `./gradlew assembleRelease`
+
+Do not state that device-level behaviour is verified solely because unit tests or CI pass.
