@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class NotesViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = NotesRepository(application)
@@ -15,6 +16,9 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _notes = MutableStateFlow<List<FocusNote>>(emptyList())
     val notes: StateFlow<List<FocusNote>> = _notes
+
+    private val _selectedNote = MutableStateFlow<FocusNote?>(null)
+    val selectedNote: StateFlow<FocusNote?> = _selectedNote
 
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage
@@ -26,6 +30,16 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
     fun refresh() {
         viewModelScope.launch(Dispatchers.IO) {
             _notes.value = repository.getAllNotes()
+        }
+    }
+
+    fun loadNote(noteId: String) {
+        if (!NoteNotificationActionPolicy.isValidNoteId(noteId)) {
+            _selectedNote.value = null
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            _selectedNote.value = repository.getNote(noteId)
         }
     }
 
@@ -55,11 +69,39 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun markReviewed(noteId: String) {
-        viewModelScope.launch(Dispatchers.IO) {
-            repository.markReviewed(noteId)
-            scheduler.cancel(noteId)
-            _notes.value = repository.getAllNotes()
+    fun markReviewed(noteId: String, onComplete: (() -> Unit)? = null) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                repository.markReviewed(noteId)
+                scheduler.cancel(noteId)
+                NoteNotificationCenter.cancel(getApplication(), noteId)
+                _notes.value = repository.getAllNotes()
+                _selectedNote.value = repository.getNote(noteId)
+            }
+            onComplete?.invoke()
+        }
+    }
+
+    fun snoozeOneHour(noteId: String, onComplete: (() -> Unit)? = null) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val reminderAt = NoteNotificationActionPolicy.nextReminderTime(
+                        NoteNotificationAction.SNOOZE_1H,
+                        System.currentTimeMillis()
+                    ) ?: return@withContext
+                    val updated = repository.snoozeNote(noteId, reminderAt)
+                        ?: return@withContext
+                    scheduler.schedule(updated)
+                    NoteNotificationCenter.cancel(getApplication(), noteId)
+                    _notes.value = repository.getAllNotes()
+                    _selectedNote.value = updated
+                }
+            }.onSuccess {
+                onComplete?.invoke()
+            }.onFailure {
+                _errorMessage.value = it.message ?: "Could not snooze this reminder."
+            }
         }
     }
 
@@ -67,7 +109,9 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             scheduler.cancel(noteId)
             repository.deleteNote(noteId)
+            NoteNotificationCenter.cancel(getApplication(), noteId)
             _notes.value = repository.getAllNotes()
+            if (_selectedNote.value?.id == noteId) _selectedNote.value = null
         }
     }
 
