@@ -49,7 +49,7 @@ class NotesRepository(context: Context) {
         }
     }
 
-    fun createTextNote(title: String, body: String, reminderAtMillis: Long): FocusNote {
+    fun createTextNote(\n        title: String,\n        body: String,\n        reminderAtMillis: Long,\n        noteType: FocusNoteType = FocusNoteType.TEXT\n    ): FocusNote {
         require(reminderAtMillis > System.currentTimeMillis()) { "Choose a reminder time in the future." }
         val cleanBody = body.trim()
         require(cleanBody.isNotEmpty()) { "Add some text before saving this note." }
@@ -64,7 +64,8 @@ class NotesRepository(context: Context) {
             attachmentMimeType = null,
             createdAtMillis = now,
             reminderAtMillis = reminderAtMillis,
-            reviewedAtMillis = null
+            reviewedAtMillis = null,
+            type = noteType
         )
         insert(note)
         return note
@@ -90,7 +91,8 @@ class NotesRepository(context: Context) {
             return createTextNote(
                 title = displayName.substringBeforeLast('.', displayName).ifBlank { "Imported note" },
                 body = text,
-                reminderAtMillis = reminderAtMillis
+                reminderAtMillis = reminderAtMillis,
+                noteType = if (extension in setOf(\"md\", \"markdown\")) FocusNoteType.MARKDOWN else FocusNoteType.TEXT
             )
         }
 
@@ -119,7 +121,8 @@ class NotesRepository(context: Context) {
             attachmentMimeType = if (isImage) mimeType else "application/pdf",
             createdAtMillis = now,
             reminderAtMillis = reminderAtMillis,
-            reviewedAtMillis = null
+            reviewedAtMillis = null,
+            type = if (isImage) FocusNoteType.IMAGE else FocusNoteType.PDF
         )
 
         try {
@@ -136,6 +139,20 @@ class NotesRepository(context: Context) {
             put("reviewed_at", System.currentTimeMillis())
         }
         database.writableDatabase.update("notes", values, "id = ?", arrayOf(id))
+    }
+
+    fun snoozeNote(id: String, reminderAtMillis: Long): FocusNote? {
+        require(reminderAtMillis > System.currentTimeMillis()) { "Choose a reminder time in the future." }
+        val values = ContentValues().apply {
+            put("reminder_at", reminderAtMillis)
+        }
+        val updatedRows = database.writableDatabase.update(
+            "notes",
+            values,
+            "id = ? AND reviewed_at IS NULL",
+            arrayOf(id)
+        )
+        return if (updatedRows == 1) getNote(id) else null
     }
 
     fun deleteNote(id: String) {
@@ -176,6 +193,7 @@ class NotesRepository(context: Context) {
             put("created_at", note.createdAtMillis)
             put("reminder_at", note.reminderAtMillis)
             putNull("reviewed_at")
+            put("note_type", note.type.name)
         }
         database.writableDatabase.insertOrThrow("notes", null, values)
     }
@@ -225,6 +243,10 @@ class NotesRepository(context: Context) {
         reminderAtMillis = getLong(getColumnIndexOrThrow("reminder_at")),
         reviewedAtMillis = getColumnIndex("reviewed_at").let { index ->
             if (index >= 0 && !isNull(index)) getLong(index) else null
+        },
+        type = getColumnIndex("note_type").let { index ->
+            if (index >= 0) runCatching { FocusNoteType.valueOf(getString(index)) }.getOrDefault(FocusNoteType.TEXT)
+            else FocusNoteType.TEXT
         }
     )
 
