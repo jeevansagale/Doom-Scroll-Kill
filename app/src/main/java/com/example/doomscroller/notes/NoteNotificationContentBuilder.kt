@@ -83,8 +83,9 @@ object NoteNotificationContentBuilder {
 
     private fun truncateAtWord(value: String, maxLength: Int): String {
         if (value.length <= maxLength) return value
-        val safeEnd = value.lastIndexOf(' ', maxLength - 1)
-        val end = if (safeEnd > maxLength / 2) safeEnd else maxLength
+        val contentLimit = maxLength - 1
+        val safeEnd = value.lastIndexOf(' ', contentLimit - 1)
+        val end = if (safeEnd > contentLimit / 2) safeEnd else contentLimit
         return value.substring(0, end).trimEnd() + "…"
     }
 }
