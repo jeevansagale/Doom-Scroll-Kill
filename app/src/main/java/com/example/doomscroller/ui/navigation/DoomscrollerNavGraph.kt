@@ -21,6 +21,7 @@ import com.example.doomscroller.ui.screens.HistorySettingsScreen
 import com.example.doomscroller.ui.screens.InterruptionScreen
 import com.example.doomscroller.ui.screens.LearningGateScreen
 import com.example.doomscroller.ui.screens.OnboardingScreen
+import com.example.doomscroller.ui.screens.NotesScreen
 import com.example.doomscroller.ui.screens.PermissionSetupScreen
 import com.example.doomscroller.ui.screens.RecommendationGuidanceScreen
 import com.example.doomscroller.feature.discovery.ui.DiscoveryScreen
@@ -99,6 +100,9 @@ fun DoomscrollerNavGraph(
                 },
                 onDiscoveryClick = {
                     navController.navigate(Screen.Discovery.route)
+                },
+                onNotesClick = {
+                    navController.navigate(Screen.Notes.route)
                 }
             )
         }
@@ -180,6 +184,14 @@ fun DoomscrollerNavGraph(
 
         composable(route = Screen.Discovery.route) {
             DiscoveryScreen(
+                onBackClick = {
+                    navController.popBackStack()
+                }
+            )
+        }
+
+        composable(route = Screen.Notes.route) {
+            NotesScreen(
                 onBackClick = {
                     navController.popBackStack()
                 }
