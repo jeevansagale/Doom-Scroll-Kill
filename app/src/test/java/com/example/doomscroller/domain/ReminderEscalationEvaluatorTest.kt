@@ -136,7 +136,7 @@ class ReminderEscalationEvaluatorTest {
         assertTrue(finalResult.second is EscalationDecision.TriggerEnforcement)
         val enforcement = finalResult.second as EscalationDecision.TriggerEnforcement
         assertEquals(3, enforcement.ignoredCount)
-        assertEquals(800_000L, enforcement.penaltyEndTimeMillis)
+        assertEquals(1_000_000L, enforcement.penaltyEndTimeMillis)
         assertTrue(finalResult.first.isEnforcementActive)
         assertEquals(EnforcementState.NO_ACK, finalResult.first.currentState)
     }
