@@ -22,6 +22,7 @@ import com.example.doomscroller.platform.UsageMonitoringService
 import com.example.doomscroller.notes.NotesRepository
 import com.example.doomscroller.notes.NoteReminderScheduler
 import com.example.doomscroller.notes.NoteReminderWorker
+import com.example.doomscroller.notes.FocusNoteType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -140,7 +141,8 @@ class MainActivity : ComponentActivity() {
                             NotesRepository(applicationContext).createTextNote(
                                 title = sharedTitle,
                                 body = sharedText,
-                                reminderAtMillis = reminderAt
+                                reminderAtMillis = reminderAt,
+                                noteType = FocusNoteType.AGENT_CONVERSATION
                             )
                         }
                         withContext(Dispatchers.IO) {
