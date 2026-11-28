@@ -49,7 +49,12 @@ class NotesRepository(context: Context) {
         }
     }
 
-    fun createTextNote(\n        title: String,\n        body: String,\n        reminderAtMillis: Long,\n        noteType: FocusNoteType = FocusNoteType.TEXT\n    ): FocusNote {
+    fun createTextNote(
+        title: String,
+        body: String,
+        reminderAtMillis: Long,
+        noteType: FocusNoteType = FocusNoteType.TEXT
+    ): FocusNote {
         require(reminderAtMillis > System.currentTimeMillis()) { "Choose a reminder time in the future." }
         val cleanBody = body.trim()
         require(cleanBody.isNotEmpty()) { "Add some text before saving this note." }
@@ -92,7 +97,7 @@ class NotesRepository(context: Context) {
                 title = displayName.substringBeforeLast('.', displayName).ifBlank { "Imported note" },
                 body = text,
                 reminderAtMillis = reminderAtMillis,
-                noteType = if (extension in setOf(\"md\", \"markdown\")) FocusNoteType.MARKDOWN else FocusNoteType.TEXT
+                noteType = if (extension in setOf("md", "markdown")) FocusNoteType.MARKDOWN else FocusNoteType.TEXT
             )
         }
 
