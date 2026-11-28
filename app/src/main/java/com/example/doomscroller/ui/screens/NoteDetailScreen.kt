@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.doomscroller.notes.FocusNote
+import com.example.doomscroller.notes.FocusNoteType
 import com.example.doomscroller.notes.NoteNotificationContentBuilder
 import com.example.doomscroller.notes.NotesViewModel
 import com.example.doomscroller.ui.theme.BauhausBlack
@@ -202,8 +203,13 @@ private fun NoteDetailContent(
                 )
             )
             Spacer(modifier = Modifier.height(12.dp))
+            val readableBody = if (note.type == FocusNoteType.TEXT) {
+                note.body
+            } else {
+                NoteNotificationContentBuilder.cleanMarkdown(note.body)
+            }
             Text(
-                text = note.body,
+                text = readableBody,
                 color = BauhausBlack,
                 style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp)
             )
