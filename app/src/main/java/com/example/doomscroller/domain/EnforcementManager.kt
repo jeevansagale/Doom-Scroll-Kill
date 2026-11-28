@@ -310,41 +310,27 @@ class EnforcementManager private constructor(private val context: Context) {
             ignoredLimit = ignoredLimit,
             now = now,
             restrictionDurationMinutes = restrictionDuration,
-            pendingIntervention = pendingIntervention
+            pendingIntervention = pendingIntervention,
+            dailyLimitMinutes = activeRule.limitMinutes,
+            reminderIntervalMinutes = prefs.getReminderIntervalMinutes()
         )
 
         val appName = getAppName(foregroundPackage)
 
         when (decision) {
             is EscalationDecision.SendReminder -> {
-                Log.i(TAG, "Reminder #${decision.reminderNumber} triggered for $foregroundPackage (ignored=${decision.ignoredCount}/$ignoredLimit, interval=${intervalMinutes}m)")
-
-                // 1. If an acknowledgment deadline is specified, persist PendingIntervention and schedule in-process timeout
-                if (decision.eventId != null && decision.deadlineMillis != null) {
-                    val pending = PendingIntervention(
-                        eventId = decision.eventId,
-                        packageName = foregroundPackage,
-                        startTimeMillis = now,
-                        deadlineMillis = decision.deadlineMillis,
-                        isAcknowledged = false,
-                        isTimedOut = false
-                    )
-                    prefs.savePendingIntervention(pending)
-                    val updatedMap = _pendingInterventions.value.toMutableMap()
-                    updatedMap[foregroundPackage] = pending
-                    _pendingInterventions.value = updatedMap
-
-                    scheduleTimeoutJob(foregroundPackage, decision.eventId, decision.deadlineMillis - now)
-                    Log.i(TAG, "Started 60s acknowledgment deadline for $foregroundPackage (eventId=${decision.eventId}, deadline=${decision.deadlineMillis})")
-                }
-
                 val rateLimit = rateLimiter.evaluateNotification(
                     packageName = foregroundPackage,
                     now = now,
                     isNewEpisode = (decision.reminderNumber == 1),
-                    recordIfAllowed = true
+                    recordIfAllowed = false
                 )
-                if (rateLimit.allowed) {
+
+                if (!rateLimit.allowed) {
+                    Log.w(TAG, "Reminder suppressed for $foregroundPackage: ${rateLimit.reason}")
+                    // Keep the pre-reminder state. A suppressed notification is not an ignored reminder.
+                    prefs.saveReminderSession(session)
+                } else {
                     val delivered = notificationCoordinator.showReminderNotification(
                         packageName = foregroundPackage,
                         appName = appName,
@@ -354,15 +340,40 @@ class EnforcementManager private constructor(private val context: Context) {
                         intervalMinutes = decision.intervalMinutes,
                         eventId = decision.eventId
                     )
+
                     if (delivered) {
-                        val sentSession = reminderEscalationEvaluator.markReminderSent(updatedSession)
-                        prefs.saveReminderSession(sentSession)
+                        // Persist the acknowledgment token only after Android accepted the notification.
+                        if (decision.eventId != null && decision.deadlineMillis != null) {
+                            val pending = PendingIntervention(
+                                eventId = decision.eventId,
+                                packageName = foregroundPackage,
+                                startTimeMillis = now,
+                                deadlineMillis = decision.deadlineMillis,
+                                isAcknowledged = false,
+                                isTimedOut = false
+                            )
+                            prefs.savePendingIntervention(pending)
+                            val updatedMap = _pendingInterventions.value.toMutableMap()
+                            updatedMap[foregroundPackage] = pending
+                            _pendingInterventions.value = updatedMap
+                            scheduleTimeoutJob(
+                                foregroundPackage,
+                                decision.eventId,
+                                (decision.deadlineMillis - now).coerceAtLeast(0L)
+                            )
+                        }
+
+                        rateLimiter.evaluateNotification(
+                            packageName = foregroundPackage,
+                            now = now,
+                            isNewEpisode = (decision.reminderNumber == 1),
+                            recordIfAllowed = true
+                        )
+                        prefs.saveReminderSession(reminderEscalationEvaluator.markReminderSent(updatedSession))
                     } else {
-                        prefs.saveReminderSession(updatedSession)
+                        Log.w(TAG, "Reminder was not delivered for $foregroundPackage; no acknowledgment deadline created")
+                        prefs.saveReminderSession(session)
                     }
-                } else {
-                    Log.w(TAG, "Reminder notification suppressed for $foregroundPackage: ${rateLimit.reason}")
-                    prefs.saveReminderSession(updatedSession)
                 }
             }
             is EscalationDecision.TriggerEnforcement -> {
@@ -491,16 +502,26 @@ class EnforcementManager private constructor(private val context: Context) {
 
         val durationMinutes = prefs.getRestrictionDurationMinutes()
         val session = prefs.getReminderSession(packageName)
-        val (timedOutSession, decision) = reminderEscalationEvaluator.transitionToNoAck(session, pending.eventId, now, durationMinutes)
-        prefs.saveReminderSession(timedOutSession)
-
-        Log.w(TAG, "NO_ACK timeout triggered for $packageName (eventId=${pending.eventId}). Activating restriction for ${durationMinutes}m.")
-        executeEnforcementAction(
-            packageName = packageName,
-            endTimeMillis = decision.penaltyEndTimeMillis,
-            warningCount = decision.ignoredCount,
-            now = now
+        val (updatedSession, decision) = reminderEscalationEvaluator.transitionToNoAck(
+            session = session,
+            eventId = pending.eventId,
+            now = now,
+            restrictionDurationMinutes = durationMinutes,
+            ignoredLimit = prefs.getIgnoredReminderLimit()
         )
+        prefs.saveReminderSession(updatedSession)
+
+        if (decision is EscalationDecision.TriggerEnforcement) {
+            Log.w(TAG, "NO_ACK threshold reached for $packageName (${decision.ignoredCount}/${prefs.getIgnoredReminderLimit()}); activating restriction.")
+            executeEnforcementAction(
+                packageName = packageName,
+                endTimeMillis = decision.penaltyEndTimeMillis,
+                warningCount = decision.ignoredCount,
+                now = now
+            )
+        } else {
+            Log.i(TAG, "NO_ACK recorded for $packageName; restriction threshold not reached.")
+        }
         return true
     }
 
