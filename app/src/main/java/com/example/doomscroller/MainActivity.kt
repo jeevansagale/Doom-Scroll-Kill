@@ -160,6 +160,7 @@ class MainActivity : ComponentActivity() {
         }
 
         if (action == NoteNotificationCenter.ACTION_OPEN_NOTE) {
+            NoteNotificationCenter.refreshGroupSummary(applicationContext)
             val noteId = intent.getStringExtra(NoteNotificationCenter.EXTRA_NOTE_ID)
             if (!NoteNotificationActionPolicy.isValidNoteId(noteId)) {
                 pendingDestination.value = Screen.Notes.route
