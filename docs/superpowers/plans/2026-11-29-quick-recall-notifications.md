@@ -10,6 +10,22 @@
 
 **Spec:** `docs/superpowers/specs/2026-11-29-quick-recall-notifications-design.md`
 
+## Implementation checkpoint — 2026-11-29
+
+Implemented on `feat/intentional-focus-notes`:
+
+- Note types and non-destructive SQLite v1 → v2 migration.
+- Deterministic Markdown/text previews and reading-time estimates.
+- Agent-conversation source tagging.
+- Image/PDF thumbnail rendering with private-path validation and bounded decoding.
+- Private lock-screen notification version, expanded text/picture styles, grouping and summary refresh.
+- Mark Reviewed and Snooze 1H actions via a non-exported receiver and WorkManager worker.
+- Direct note-ID deep links into a Quick Read screen.
+- Reminder dismissal/group refresh moved to background work.
+- README, Recall Library guide, manual test plan, and launch kit.
+
+Verification is still a release gate: the currently available Actions runs are attached to earlier intermediate commits. Run unit tests and `assembleDebug` against the latest PR head before declaring the build verified. Emulator and physical-device validation remain required for lock-screen redaction, notification actions, grouping, image/PDF preview rendering, WorkManager timing, and OEM battery restrictions.
+
 ## Global Constraints
 
 - `minSdk 28`; preserve the existing Android/Kotlin/Compose toolchain.
