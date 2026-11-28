@@ -10,7 +10,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.os.Build
-import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -178,6 +177,7 @@ object NoteNotificationCenter {
         val builder = privateBuilder(context)
             .setContentTitle("Time to revisit: ${note.title}")
             .setContentText(content.collapsedText)
+            .setSubText("${content.typeLabel} • ${content.readingTimeLabel}")
             .setContentIntent(contentIntent)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setOnlyAlertOnce(onlyAlertOnce)
