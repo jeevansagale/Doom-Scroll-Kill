@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -23,6 +24,7 @@ import com.example.doomscroller.R
 object NoteNotificationCenter {
     const val ACTION_OPEN_NOTE = "com.example.doomscroller.ACTION_OPEN_NOTE"
     const val EXTRA_NOTE_ID = "note_id"
+    const val ACTION_NOTE_DISMISSED = "com.example.doomscroller.ACTION_NOTE_NOTIFICATION_DISMISSED"
 
     private const val CHANNEL_ID = NoteReminderWorker.CHANNEL_ID
     private const val GROUP_KEY = "com.example.doomscroller.NOTE_RECALL_GROUP"
@@ -53,6 +55,7 @@ object NoteNotificationCenter {
                 action = ACTION_OPEN_NOTE
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 putExtra(EXTRA_NOTE_ID, note.id)
+                data = Uri.parse("doomscroller://note/${note.id}")
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -161,6 +164,7 @@ object NoteNotificationCenter {
             .setGroupSummary(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(summaryIntent)
+            .setDeleteIntent(dismissSummaryPendingIntent(appContext))
             .build()
         NotificationManagerCompat.from(appContext).notify(GROUP_SUMMARY_TAG, GROUP_SUMMARY_ID, summary)
     }
@@ -179,6 +183,7 @@ object NoteNotificationCenter {
             .setContentText(content.collapsedText)
             .setSubText("${content.typeLabel} • ${content.readingTimeLabel}")
             .setContentIntent(contentIntent)
+            .setDeleteIntent(dismissPendingIntent(context, note.id))
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setOnlyAlertOnce(onlyAlertOnce)
             .setStyle(
@@ -238,6 +243,7 @@ object NoteNotificationCenter {
         val requestCode = notificationId(noteId) xor action.ordinal
         val intent = Intent(context, NoteNotificationActionReceiver::class.java).apply {
             this.action = action.action
+            data = Uri.parse("doomscroller://note-action/${noteId}/${action.name}")
             putExtra(NoteReminderWorker.KEY_NOTE_ID, noteId)
         }
         return PendingIntent.getBroadcast(
@@ -254,6 +260,7 @@ object NoteNotificationCenter {
             requestCode,
             Intent(context, MainActivity::class.java).apply {
                 action = ACTION_OPEN_NOTE
+                data = Uri.parse("doomscroller://note/${noteId}")
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 putExtra(EXTRA_NOTE_ID, noteId)
             },
@@ -282,6 +289,33 @@ object NoteNotificationCenter {
                 )
             }
         }
+    }
+
+    private fun dismissPendingIntent(context: Context, noteId: String): PendingIntent {
+        val intent = Intent(context, NoteNotificationActionReceiver::class.java).apply {
+            action = ACTION_NOTE_DISMISSED
+            data = Uri.parse("doomscroller://note-dismissed/${noteId}")
+            putExtra(EXTRA_NOTE_ID, noteId)
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            notificationId(noteId) xor 0x40000000,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun dismissSummaryPendingIntent(context: Context): PendingIntent {
+        val intent = Intent(context, NoteNotificationActionReceiver::class.java).apply {
+            action = ACTION_NOTE_DISMISSED
+            data = Uri.parse("doomscroller://note-dismissed/group")
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            GROUP_SUMMARY_ID,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
     }
 
     private fun noteTag(noteId: String) = NOTE_TAG_PREFIX + noteId
