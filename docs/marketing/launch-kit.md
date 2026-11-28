@@ -203,9 +203,25 @@ Use public, privacy-respecting signals:
 
 Do not add analytics or telemetry to the app solely to measure the launch. A voluntary feedback link or GitHub issue template is sufficient for an early project.
 
-## 8. Claims and launch gates
+## 8. Quick Recall feature story
 
-### Safe claims after the feature is implemented
+### The notification itself
+
+A reminder should answer three questions at a glance:
+
+- **What did I save?** The note title and source type.
+- **Can I read it quickly?** A short local excerpt and approximate reading time for text.
+- **What can I do now?** Open the note, mark it reviewed, or snooze it for one hour.
+
+Images and PDFs use locally rendered previews where supported. The public lock-screen version stays generic so saved content is not exposed by default.
+
+### Demonstration caption
+
+"Not another reminder that says 'you have a note'. A reminder that brings the idea back."
+
+## 9. Claims and launch gates
+
+### Safe claims after the feature has passed device validation
 
 - Per-app usage boundaries.
 - Scheduled note reminders using WorkManager.
