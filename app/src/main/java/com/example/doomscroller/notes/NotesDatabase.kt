@@ -21,7 +21,8 @@ internal class NotesDatabase(context: Context) : SQLiteOpenHelper(
                 attachment_mime TEXT,
                 created_at INTEGER NOT NULL,
                 reminder_at INTEGER NOT NULL,
-                reviewed_at INTEGER
+                reviewed_at INTEGER,
+                note_type TEXT NOT NULL DEFAULT 'TEXT'
             )
             """.trimIndent()
         )
@@ -29,11 +30,13 @@ internal class NotesDatabase(context: Context) : SQLiteOpenHelper(
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Database version 1 is the initial local-only schema.
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE notes ADD COLUMN note_type TEXT NOT NULL DEFAULT 'TEXT'")
+        }
     }
 
     companion object {
         private const val DATABASE_NAME = "doomscroller_notes.db"
-        private const val DATABASE_VERSION = 1
+        private const val DATABASE_VERSION = 2
     }
 }
