@@ -70,6 +70,7 @@ fun DashboardScreen(
     onSettingsClick: () -> Unit,
     onRecommendationGuidanceClick: () -> Unit = {},
     onDiscoveryClick: () -> Unit = {},
+    onNotesClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val rules by viewModel.rules.collectAsState()
@@ -565,6 +566,59 @@ fun DashboardScreen(
                                     fontWeight = FontWeight.Black,
                                     color = Color.White,
                                     fontSize = 8.sp
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp)
+                        .border(BorderStroke(2.dp, BauhausBlack), RoundedCornerShape(0.dp))
+                        .clickable { onNotesClick() },
+                    colors = CardDefaults.cardColors(containerColor = BauhausYellow),
+                    shape = RoundedCornerShape(0.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "RECALL LIBRARY",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Black,
+                                    color = BauhausBlack,
+                                    letterSpacing = 1.sp
+                                )
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Save agent conversations, study notes, PDFs, and handwritten pages. Get a reminder to revisit them.",
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontWeight = FontWeight.Medium,
+                                    color = BauhausBlack
+                                )
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .background(BauhausBlack),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "SAVE",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Black,
+                                    color = Color.White,
+                                    fontSize = 9.sp
                                 )
                             )
                         }
