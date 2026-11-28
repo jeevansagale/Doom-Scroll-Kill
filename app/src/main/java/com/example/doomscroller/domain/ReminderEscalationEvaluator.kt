@@ -85,8 +85,6 @@ class ReminderEscalationEvaluator {
     ): Pair<ReminderSession, EscalationDecision> {
         val dailyLimitMillis = dailyLimitMinutes.coerceIn(1, 300) * 60 * 1000L
         val reminderIntervalMillis = reminderIntervalMinutes.coerceIn(1, 60) * 60 * 1000L
-        val penaltyCooldownMillis =
-            (if (restrictionDurationMinutes in 1..1440) restrictionDurationMinutes else 5) * 60 * 1000L
         val safeIgnoredLimit = ignoredLimit.coerceIn(1, 10)
 
         // An active restriction is released only after BOTH conditions are satisfied.
@@ -144,7 +142,7 @@ class ReminderEscalationEvaluator {
         if (!isForeground) return session to EscalationDecision.NoAction
 
         // The per-app limit is the daily quota. The global reminder interval controls
-        // how much additional foreground usage must pass before another reminder.
+        // how much time must pass before another reminder while the app is foregrounded.
         if (currentUsageMillis < dailyLimitMillis) {
             return session to EscalationDecision.NoAction
         }
