@@ -22,6 +22,8 @@ import com.example.doomscroller.platform.UsageMonitoringService
 import com.example.doomscroller.notes.NotesRepository
 import com.example.doomscroller.notes.NoteReminderScheduler
 import com.example.doomscroller.notes.NoteReminderWorker
+import com.example.doomscroller.notes.NoteNotificationCenter
+import com.example.doomscroller.notes.NoteNotificationActionPolicy
 import com.example.doomscroller.notes.FocusNoteType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -152,6 +154,25 @@ class MainActivity : ComponentActivity() {
                     } catch (e: Exception) {
                         Log.e(TAG, "Could not save shared conversation as a note", e)
                     }
+                }
+            }
+            return
+        }
+
+        if (action == NoteNotificationCenter.ACTION_OPEN_NOTE) {
+            val noteId = intent.getStringExtra(NoteNotificationCenter.EXTRA_NOTE_ID)
+            if (!NoteNotificationActionPolicy.isValidNoteId(noteId)) {
+                pendingDestination.value = Screen.Notes.route
+                return
+            }
+            lifecycleScope.launch {
+                val exists = withContext(Dispatchers.IO) {
+                    NotesRepository(applicationContext).getNote(noteId!!) != null
+                }
+                pendingDestination.value = if (exists) {
+                    Screen.NoteDetail.createRoute(noteId!!)
+                } else {
+                    Screen.Notes.route
                 }
             }
             return
