@@ -35,6 +35,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -52,6 +53,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.doomscroller.notes.FocusNote
 import com.example.doomscroller.notes.NotesViewModel
@@ -73,6 +77,7 @@ fun NotesScreen(
     viewModel: NotesViewModel = viewModel()
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(Unit) { viewModel.refresh() }
     val notes by viewModel.notes.collectAsState()
     val errorMessage by viewModel.errorMessage.collectAsState()
@@ -95,6 +100,14 @@ fun NotesScreen(
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { permissionRevision++ }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) permissionRevision++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val documentLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -257,9 +270,7 @@ fun NotesScreen(
                     Spacer(modifier = Modifier.height(10.dp))
                     Button(
                         onClick = {
-                            if (requestNotificationAccess()) {
-                                documentLauncher.launch(arrayOf("text/*", "application/json", "application/pdf", "image/*"))
-                            }
+                            documentLauncher.launch(arrayOf("text/*", "application/json", "application/pdf", "image/*"))
                         },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(0.dp),
@@ -312,11 +323,9 @@ fun NotesScreen(
                     Spacer(modifier = Modifier.height(12.dp))
                     Button(
                         onClick = {
-                            if (requestNotificationAccess()) {
-                                viewModel.addTextNote(title, body, reminderAt)
-                                title = ""
-                                body = ""
-                            }
+                            viewModel.addTextNote(title, body, reminderAt)
+                            title = ""
+                            body = ""
                         },
                         modifier = Modifier.fillMaxWidth(),
                         enabled = body.isNotBlank(),
@@ -335,14 +344,14 @@ fun NotesScreen(
                     if (!canScheduleNotifications) {
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "Notifications are disabled. Enable them to receive scheduled note reminders.",
+                            text = "Notes can still be saved. Enable notifications to receive their scheduled reminders.",
                             style = MaterialTheme.typography.bodySmall.copy(
                                 color = BauhausRed,
                                 fontWeight = FontWeight.Bold
                             )
                         )
                         Button(
-                            onClick = { requestNotificationAccess(); permissionRevision++ },
+                            onClick = { requestNotificationAccess() },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(0.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = BauhausBlack)
