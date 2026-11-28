@@ -27,13 +27,13 @@ class NoteReminderWorker(
         if (note.isReviewed) return Result.success()
 
         if (!NotificationManagerCompat.from(applicationContext).areNotificationsEnabled()) {
-            return Result.failure()
+            return Result.retry()
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(applicationContext, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
         ) {
-            return Result.failure()
+            return Result.retry()
         }
 
         createChannel()
@@ -51,16 +51,13 @@ class NoteReminderWorker(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val preview = note.body
-            .replace(Regex("\\s+"), " ")
-            .take(140)
-            .ifBlank { "Open your saved note and spend a few minutes reviewing it." }
+        val preview = "Your saved material is ready. Open the Recall Library for a focused review."
 
         val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_eye)
             .setContentTitle("Time to revisit: ${note.title}")
             .setContentText(preview)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(preview))
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
