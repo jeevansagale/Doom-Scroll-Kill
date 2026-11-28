@@ -22,6 +22,8 @@ import com.example.doomscroller.ui.screens.InterruptionScreen
 import com.example.doomscroller.ui.screens.LearningGateScreen
 import com.example.doomscroller.ui.screens.OnboardingScreen
 import com.example.doomscroller.ui.screens.NotesScreen
+import com.example.doomscroller.ui.screens.NoteDetailScreen
+import com.example.doomscroller.notes.NotesViewModel
 import com.example.doomscroller.ui.screens.PermissionSetupScreen
 import com.example.doomscroller.ui.screens.RecommendationGuidanceScreen
 import com.example.doomscroller.feature.discovery.ui.DiscoveryScreen
@@ -33,6 +35,7 @@ fun DoomscrollerNavGraph(
     startDestination: String = Screen.Onboarding.route
 ) {
     val appViewModel: AppViewModel = viewModel()
+    val notesViewModel: NotesViewModel = viewModel()
     val context = LocalContext.current
     val permissionManager = remember { PermissionManager(context) }
 
@@ -194,7 +197,20 @@ fun DoomscrollerNavGraph(
             NotesScreen(
                 onBackClick = {
                     navController.popBackStack()
-                }
+                },
+                onNoteClick = { noteId ->
+                    navController.navigate(Screen.NoteDetail.createRoute(noteId))
+                },
+                viewModel = notesViewModel
+            )
+        }
+
+        composable(route = Screen.NoteDetail.route) { backStackEntry ->
+            val noteId = backStackEntry.arguments?.getString("noteId").orEmpty()
+            NoteDetailScreen(
+                noteId = noteId,
+                onBackClick = { navController.popBackStack() },
+                viewModel = notesViewModel
             )
         }
     }
