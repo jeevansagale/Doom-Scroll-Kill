@@ -15,11 +15,17 @@ import androidx.work.workDataOf
 class NoteNotificationActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == NoteNotificationCenter.ACTION_NOTE_DISMISSED) {
-            NoteNotificationCenter.refreshGroupSummary(context.applicationContext)
+            val refreshRequest = OneTimeWorkRequestBuilder<NoteNotificationGroupRefreshWorker>()
+                .build()
+            WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
+                "note-notification-group-refresh",
+                ExistingWorkPolicy.REPLACE,
+                refreshRequest
+            )
             return
         }
         val action = NoteNotificationActionPolicy.parse(intent.action) ?: return
-        val noteId = intent.getStringExtra(NoteNotificationWorker.KEY_NOTE_ID)
+        val noteId = intent.getStringExtra(NoteReminderWorker.KEY_NOTE_ID)
             ?: return
         if (!NoteNotificationActionPolicy.isValidNoteId(noteId)) return
 
