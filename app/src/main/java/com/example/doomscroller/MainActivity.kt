@@ -160,7 +160,6 @@ class MainActivity : ComponentActivity() {
         }
 
         if (action == NoteNotificationCenter.ACTION_OPEN_NOTE) {
-            NoteNotificationCenter.refreshGroupSummary(applicationContext)
             val noteId = intent.getStringExtra(NoteNotificationCenter.EXTRA_NOTE_ID)
             if (!NoteNotificationActionPolicy.isValidNoteId(noteId)) {
                 pendingDestination.value = Screen.Notes.route
@@ -168,6 +167,7 @@ class MainActivity : ComponentActivity() {
             }
             lifecycleScope.launch {
                 val exists = withContext(Dispatchers.IO) {
+                    NoteNotificationCenter.refreshGroupSummary(applicationContext)
                     NotesRepository(applicationContext).getNote(noteId!!) != null
                 }
                 pendingDestination.value = if (exists) {
