@@ -133,8 +133,12 @@ class MainActivity : ComponentActivity() {
                                 set(Calendar.SECOND, 0)
                                 set(Calendar.MILLISECOND, 0)
                             }.timeInMillis
+                            val sharedTitle = intent.getStringExtra(Intent.EXTRA_SUBJECT)
+                                ?.trim()
+                                ?.takeIf { it.isNotEmpty() }
+                                ?: "Shared agent conversation"
                             NotesRepository(applicationContext).createTextNote(
-                                title = "Shared agent conversation",
+                                title = sharedTitle,
                                 body = sharedText,
                                 reminderAtMillis = reminderAt
                             )
