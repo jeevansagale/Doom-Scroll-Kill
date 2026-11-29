@@ -59,7 +59,8 @@ class NotificationCoordinator(private val context: Context) {
 
     fun getNotificationId(packageName: String): Int {
         // Deterministic stable ID per package
-        return 1000 + (packageName.hashCode() and 0x7FFFFFFF % 10000)
+        val id = packageName.hashCode() and 0x7FFFFFFF
+        return if (id == 0 || id == SERVICE_NOTIFICATION_ID) id + 1 else id
     }
 
     fun createServiceNotification(): Notification {
@@ -93,8 +94,16 @@ class NotificationCoordinator(private val context: Context) {
         intervalMinutes: Int,
         eventId: String? = null
     ): Boolean {
-        if (!permissionManager.hasNotificationPermission()) {
-            Log.w(TAG, "POST_NOTIFICATIONS not granted. Cannot post reminder for $packageName")
+        if (!permissionManager.hasNotificationPermission() ||
+            !notificationManager.areNotificationsEnabled()
+        ) {
+            Log.w(TAG, "Notification permission or app notifications disabled. Cannot post reminder for $packageName")
+            return false
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            notificationManager.getNotificationChannel(CHANNEL_WARNINGS)?.importance == NotificationManager.IMPORTANCE_NONE
+        ) {
+            Log.w(TAG, "Warning channel disabled. Cannot post reminder for $packageName")
             return false
         }
 

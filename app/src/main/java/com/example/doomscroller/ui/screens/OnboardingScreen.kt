@@ -103,7 +103,7 @@ fun OnboardingScreen(
                         )
                     )
                     Text(
-                        text = "DISCIPLINE THROUGH DESIGN",
+                        text = "FOCUS WITH INTENTION",
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontWeight = FontWeight.Black,
                             color = BauhausRed,
@@ -114,8 +114,9 @@ fun OnboardingScreen(
                     Spacer(modifier = Modifier.height(20.dp))
 
                     Text(
-                        text = "We monitor designated applications to enforce daily screen time limits. " +
-                                "All metrics remain strictly on-device. When your quota expires, cooldown enforcement begins.",
+                        text = "Choose the apps you want to limit and set clear daily boundaries. " +
+                                "Your usage and saved notes stay on this device. When reminders are repeatedly ignored, a cooldown and short learning step help you pause. " +
+                                "Use the time you reclaim to save and revisit what matters.",
                         style = MaterialTheme.typography.bodyLarge.copy(
                             lineHeight = 22.sp,
                             color = BauhausBlack

@@ -361,7 +361,6 @@ class PreferencesManager(context: Context) : com.example.doomscroller.domain.Not
             val isLearningCompleted = if (parts.size >= 15) {
                 parts[14].toBooleanStrictOrNull() ?: false
             } else false
-
             return ReminderSession(
                 packageName = pkg,
                 qualifyingUsageMillis = usage,

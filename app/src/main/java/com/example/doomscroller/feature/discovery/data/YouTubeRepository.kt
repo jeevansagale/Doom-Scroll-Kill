@@ -2,150 +2,42 @@ package com.example.doomscroller.feature.discovery.data
 
 import com.example.doomscroller.feature.discovery.domain.ContentItem
 import com.example.doomscroller.feature.discovery.domain.ContentPlatform
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
 
+/**
+ * Offline-only educational YouTube catalogue.
+ *
+ * The app deliberately does not make network requests or require an API key.
+ * This keeps the discovery feature consistent with the local-first privacy model.
+ */
 class YouTubeRepository(
-    private var apiKey: String = "",
     private val discoveryCache: DiscoveryCache? = null
 ) : ContentRepository {
-
-    fun setApiKey(key: String) {
-        this.apiKey = key.trim()
-    }
 
     override suspend fun searchContent(
         topic: String,
         platform: ContentPlatform,
         maxResults: Int,
         pageToken: String?
-    ): Result<SearchResult> = withContext(Dispatchers.IO) {
+    ): Result<SearchResult> {
         val trimmedTopic = topic.trim()
         if (trimmedTopic.isBlank()) {
-            return@withContext Result.success(SearchResult(items = emptyList()))
+            return Result.success(SearchResult(items = emptyList()))
         }
 
-        // Check cache if no pagination token
-        if (pageToken == null && discoveryCache != null) {
-            discoveryCache.get(trimmedTopic, ContentPlatform.YOUTUBE)?.let { cached ->
-                return@withContext Result.success(cached)
+        if (pageToken == null) {
+            discoveryCache?.get(trimmedTopic, ContentPlatform.YOUTUBE)?.let { cached ->
+                return Result.success(cached)
             }
         }
 
-        if (apiKey.isBlank()) {
-            val curated = getCuratedYouTubeContent(trimmedTopic, maxResults)
-            val result = SearchResult(
-                items = curated,
-                sourceNotice = "Showing verified educational YouTube content (Add YouTube API key for live search)"
-            )
+        val result = SearchResult(
+            items = getCuratedYouTubeContent(trimmedTopic, maxResults.coerceIn(1, 25)),
+            sourceNotice = "Offline curated YouTube resources. No account, API key, or network access is used."
+        )
+        if (pageToken == null) {
             discoveryCache?.put(trimmedTopic, ContentPlatform.YOUTUBE, result)
-            return@withContext Result.success(result)
         }
-
-        try {
-            val encodedQuery = URLEncoder.encode(trimmedTopic, "UTF-8")
-            val urlBuilder = StringBuilder(
-                "https://www.googleapis.com/youtube/v3/search" +
-                        "?part=snippet&type=video&safeSearch=strict&relevanceLanguage=en" +
-                        "&maxResults=$maxResults&q=$encodedQuery&key=$apiKey"
-            )
-            if (!pageToken.isNullOrBlank()) {
-                urlBuilder.append("&pageToken=").append(URLEncoder.encode(pageToken, "UTF-8"))
-            }
-
-            val connection = (URL(urlBuilder.toString()).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 6000
-                readTimeout = 6000
-                setRequestProperty("Accept", "application/json")
-            }
-
-            val responseCode = connection.responseCode
-            if (responseCode == 200) {
-                val reader = BufferedReader(InputStreamReader(connection.inputStream))
-                val responseText = reader.use { it.readText() }
-                connection.disconnect()
-
-                val json = JSONObject(responseText)
-                val itemsArray = json.optJSONArray("items")
-                val nextPageToken = if (json.has("nextPageToken")) json.optString("nextPageToken") else null
-                val mappedList = mutableListOf<ContentItem>()
-
-                if (itemsArray != null) {
-                    for (i in 0 until itemsArray.length()) {
-                        val itemObj = itemsArray.getJSONObject(i)
-                        val idObj = itemObj.optJSONObject("id")
-                        val videoId = idObj?.optString("videoId") ?: continue
-                        val snippet = itemObj.optJSONObject("snippet") ?: continue
-
-                        val rawTitle = snippet.optString("title", "Educational Video")
-                        val channelTitle = snippet.optString("channelTitle", "YouTube Creator")
-                        val description = snippet.optString("description", "")
-                        val thumbnails = snippet.optJSONObject("thumbnails")
-                        val mediumThumb = thumbnails?.optJSONObject("medium")?.optString("url")
-                            ?: thumbnails?.optJSONObject("default")?.optString("url")
-                            ?: ""
-
-                        mappedList.add(
-                            ContentItem(
-                                id = "yt_$videoId",
-                                platform = ContentPlatform.YOUTUBE,
-                                title = decodeHtmlEntities(rawTitle),
-                                creator = channelTitle,
-                                url = "https://www.youtube.com/watch?v=$videoId",
-                                thumbnailUrl = mediumThumb,
-                                durationText = "Video",
-                                topic = trimmedTopic,
-                                description = decodeHtmlEntities(description),
-                                isSaved = discoveryCache?.isSaved("yt_$videoId") == true
-                            )
-                        )
-                    }
-                }
-
-                val searchResult = SearchResult(
-                    items = mappedList,
-                    nextPageToken = nextPageToken,
-                    sourceNotice = "Live YouTube Data API results"
-                )
-                if (pageToken == null) {
-                    discoveryCache?.put(trimmedTopic, ContentPlatform.YOUTUBE, searchResult)
-                }
-                Result.success(searchResult)
-            } else {
-                connection.disconnect()
-                // Graceful fallback on quota exhaustion (403) or other HTTP error
-                val curated = getCuratedYouTubeContent(trimmedTopic, maxResults)
-                val fallbackResult = SearchResult(
-                    items = curated,
-                    sourceNotice = "YouTube quota limit reached or API error (HTTP $responseCode). Displaying verified curated learning content."
-                )
-                Result.success(fallbackResult)
-            }
-        } catch (e: Exception) {
-            val curated = getCuratedYouTubeContent(trimmedTopic, maxResults)
-            Result.success(
-                SearchResult(
-                    items = curated,
-                    sourceNotice = "Offline mode. Displaying verified curated learning content."
-                )
-            )
-        }
-    }
-
-    private fun decodeHtmlEntities(text: String): String {
-        return text
-            .replace("&amp;", "&")
-            .replace("&quot;", "\"")
-            .replace("&#39;", "'")
-            .replace("&lt;", "<")
-            .replace("&gt;", ">")
+        return Result.success(result)
     }
 
     private fun getCuratedYouTubeContent(topic: String, limit: Int): List<ContentItem> {

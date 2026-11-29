@@ -1,90 +1,95 @@
-# Testing Strategy & Architecture — Doomscroller
+# Testing Strategy & Verification
 
-## 1. Overview
-Doomscroller enforces digital wellbeing quotas and penalty cooldowns using a deterministic finite state machine, dual-condition restriction gates (5-minute cooldown + educational quiz completion), strict intent validation, and event-based Android usage tracking aligned with Android Digital Wellbeing. This document details the testing architecture, suites, edge cases, and continuous verification workflows.
+## Automated unit tests
 
----
+The repository currently contains **85 JUnit unit tests** across 12 test files.
 
-## 2. Testing Framework & Architecture
+| Subsystem | Coverage |
+|---|---|
+| Usage tracking | Event-based duration calculation, self-package exclusion, midnight boundaries, screen-off/lock transitions, DST and permission-denied states |
+| Enforcement | Daily quota vs global reminder cadence, foreground checks, acknowledgment deadlines, ignored-reminder threshold, cooldown and learning-gate release |
+| Notification policy | Rolling 15-minute cap, minimum interval, per-package history isolation |
+| Learning content | Question and quote validation, distinct question selection, rotation without immediate repeats |
+| Discovery | Curated content repositories, cache behaviour and ViewModel state |
+| Security and edge cases | Intent validation, stale event IDs, self-lockout protection, input boundaries and state transitions |
 
-- **Test Runner**: JUnit 4 (`testImplementation(libs.junit)`)
-- **Execution Target**: Local JVM (`./gradlew testDebugUnitTest`)
-- **Target Subsystems**:
-  - `UsageCalculator` & `UsageRepository`: Event-based foreground tracking from local midnight, exclusion of Doomscroll own package, screen-off/lock pauses, timezone/DST boundaries, and unavailable state handling.
-  - `MotivationalQuoteEngine` & `QuestionBank`: Rotation across application sessions without immediate repeats, content validation (50+ quotes, 50+ questions, zero empty fields, unique IDs).
-  - `ReminderEscalationEvaluator`: Finite state machine governing usage threshold reminders, consecutive ignored increments, escalation triggers, and post-penalty recovery.
-  - `NotificationRateLimiter`: Rolling 15-minute sliding window rate limiting and minimum interval throttling to prevent notification spam.
-  - `RuleEvaluator`: Daily usage quota calculations and warning state progressions.
-  - `SecurityAndEdgeCaseTest`: Intent injection sanitization, dual-condition penalty release, self-lockout defense, parameter boundary clamping, screen-off/background attribution.
+Run the suite:
 
----
-
-## 3. Test Suites & Coverage Matrix
-
-| Test Suite | File | Tests | Status | Key Focus Areas |
-| :--- | :--- | :---: | :---: | :--- |
-| `UsageTrackingAndMidnightTest` | `app/src/test/.../UsageTrackingAndMidnightTest.kt` | 9 | 100% Pass | Self-package exclusion, midnight boundary clipping, yesterday leak prevention, screen-off/lock pauses, DST shifts, permission denial state. |
-| `QuoteRotationAndContentTest` | `app/src/test/.../QuoteRotationAndContentTest.kt` | 7 | 100% Pass | 50+ unique quotes and questions, zero empty fields, unique IDs, safe single-item handling, session rotation without immediate repeat, recomposition stability. |
-| `ReminderEscalationEvaluatorTest` | `app/src/test/.../ReminderEscalationEvaluatorTest.kt` | 9 | 100% Pass | Reminder interval timing, consecutive ignored escalation, educational quiz question verification, recovery after penalty. |
-| `NotificationRateLimiterTest` | `app/src/test/.../NotificationRateLimiterTest.kt` | 12 | 100% Pass | Sliding 15-minute window rate limit cap (default 3), minimum spacing interval (default 5 min), per-package history isolation. |
-| `RuleEvaluatorTest` | `app/src/test/.../RuleEvaluatorTest.kt` | 7 | 100% Pass | Quota threshold detection, warning escalation states, penalty cooldown timestamp calculations. |
-| `EnforcementTest` | `app/src/test/.../EnforcementTest.kt` | 11 | 100% Pass | End-to-end quota escalation flow, repeated warning suppression, expiration reactivation. |
-| `SecurityAndEdgeCaseTest` | `app/src/test/.../SecurityAndEdgeCaseTest.kt` | 12 | 100% Pass | Dual-condition restriction release, intent sanitization, self-lockout prevention, boundary clamping, background transitions, clock skew. |
-| `ExampleUnitTest` | `app/src/test/.../ExampleUnitTest.kt` | 1 | 100% Pass | Sanity check. |
-| **Total** | | **68** | **100% Pass** | **Zero Failures** |
-
----
-
-## 4. Key Edge Cases Verified
-
-1. **Exclusion of Doomscroll's Own Package**:
-   - Time spent inside `com.example.doomscroller` is tracked for internal lifecycle but strictly excluded from external app usage totals and the hero screen time display.
-2. **Midnight Boundary & Zero Leakage**:
-   - `UsageCalculator.computeUsageFromEvents` clamps sessions to `maxOf(sessionStart, startOfDayMillis)`. Sessions crossing midnight only count the minutes that transpired after 00:00 local time.
-3. **Screen-Off & Lock State Transitions**:
-   - Device sleep (`SCREEN_NON_INTERACTIVE`) and keyguard lock (`KEYGUARD_SHOWN`) immediately close active foreground sessions. Pocket / screen-off time is never attributed as screen time.
-4. **Timezone Changes & Daylight Saving Time (DST)**:
-   - Evaluated across multiple world timezones (UTC, America/New_York, Asia/Tokyo, Europe/London).
-   - DST shifts (23-hour spring forward and 25-hour fall back days) calculate the exact local start of day without assuming a rigid 24-hour day length.
-5. **Clear Unavailable / Denied State**:
-   - When Usage Access permission is missing, `UsageRepository` returns `UsageDataState.PermissionRequired`, displaying `--` and an action banner on the dashboard rather than misleading the user with a verified zero.
-6. **Quote Rotation Across Sessions**:
-   - `MotivationalQuoteEngine.getNextSessionQuote(lastId)` filters out the previously displayed quote ID. Recompositions and screen rotations do not alter the session quote. Single-item datasets are handled gracefully without recursion.
-7. **Content Quality & Richness**:
-   - 50 quotes across 6 categories with documented attribution sources and URLs.
-   - 53 questions (48 reflection across 8 categories + legacy technical questions). All questions verified to have non-blank text, exactly 4 distinct options, valid correct answers, and non-blank explanations.
-
----
-
-## 5. Digital Wellbeing Comparison Procedure
-
-To validate usage accuracy against Android OS system metrics:
-1. Grant Usage Access via **Settings > Apps > Special App Access > Usage Access > Doomscroller**.
-2. Open target external applications (e.g. YouTube, Instagram, Chrome) for a known duration (e.g. 10 minutes).
-3. Navigate to system **Settings > Digital Wellbeing & Parental Controls**.
-4. Check the total device screen time for today and individual app breakdowns.
-5. Open Doomscroller. Verify that:
-   - "DEVICE SCREEN TIME (TODAY)" closely aligns with Android Digital Wellbeing's total.
-   - Doomscroller's own screen time is omitted from the external total.
-   - Per-app cards reflect individual app foreground durations accurately.
-
----
-
-## 6. Execution Commands
-
-### Run All Local Unit & Edge Case Tests
 ```bash
 ./gradlew testDebugUnitTest
 ```
 
-### Build Debug APK
+Build the debug APK:
+
 ```bash
 ./gradlew assembleDebug
 ```
-Artifact: `app/build/outputs/apk/debug/app-debug.apk`
 
-### Build Release APK
-```bash
-./gradlew assembleRelease
-```
-Artifact: `app/build/outputs/apk/release/app-release.apk`
+## Enforcement regression requirements
+
+The following conditions are product invariants and must remain covered:
+
+1. The per-app daily quota is not reused as the global reminder interval.
+2. A notification blocked by permission, rate limiting, or an Android posting failure does not create an acknowledgment deadline.
+3. A notification that was not delivered does not increment ignored reminders or trigger a restriction.
+4. One missed acknowledgment increments the ignored count once; enforcement activates only at the configured threshold.
+5. Reminder cadence is evaluated only while the monitored app is foregrounded.
+6. A restriction is released only after the cooldown has elapsed and the learning gate is complete.
+
+## Recall Library manual verification
+
+The current CI workflow runs unit tests and builds the debug APK. It does not yet execute Android instrumentation tests for the document picker, FileProvider, SQLite persistence, WorkManager scheduling, or notification display. Verify these on an emulator and at least one physical Android device before treating the feature as device-validated.
+
+### Import and persistence
+
+1. Save a pasted note and restart the application. Confirm that the note remains in the Recall Library.
+2. Import a `.txt`, `.md`, or `.json` file. Confirm that its text is stored and displayed.
+3. Import a PDF and a handwritten-page image. Confirm each attachment is copied into app-private storage and opens in an external viewer.
+4. Share text from a chat/agent application using Android Share. Confirm that a local note is created and the Notes screen opens.
+5. Mark a note as revisited and confirm that its scheduled reminder is cancelled. Delete a note and confirm its reminder is cancelled as well.
+
+### Reminder delivery
+
+1. Grant notification permission and schedule a reminder for a few minutes in the future.
+2. Close the app and wait for WorkManager to execute the job.
+3. Confirm the notification contains the note title but does not expose note body text on the lock screen.
+4. Tap the notification and confirm that the Recall Library opens.
+5. Disable notification permission before a scheduled reminder. Confirm the job retries rather than silently dropping the reminder; re-enable permission and verify eventual delivery.
+6. Confirm Android battery restrictions may delay delivery beyond the chosen time.
+
+### Quick Recall notifications
+
+1. Create a text note with a future reminder and confirm its collapsed notification shows the title, short excerpt, source type, and estimated reading time.
+2. Expand the notification. Confirm the longer preview is readable and respects the 1,000-character cap.
+3. Tap the notification body. Confirm Quick Read opens the exact note rather than the general note list.
+4. Tap **Mark reviewed**. Confirm the note is marked reviewed, its unique WorkManager job is cancelled, and the notification is removed.
+5. Schedule a second note, tap **Snooze 1H**, and verify the reminder timestamp changes to approximately one hour later and the old notification is cancelled.
+6. Import a handwritten-page image. Confirm a bounded image preview is shown when supported and the external viewer can open the original attachment.
+7. Import a PDF. Confirm the first page is rendered as a notification preview when supported; confirm the detail screen can open the original PDF.
+8. Trigger at least two note reminders close together. Confirm child notifications are grouped under one summary and tapping a child still opens that exact note.
+9. Dismiss one child notification and confirm the summary no longer lists it.
+10. With a secure lock screen enabled, verify that only generic public-version notification text is visible. Note titles, excerpts, and images must remain private.
+11. Disable notifications or the Knowledge reminders channel. Confirm the note itself can still be saved, while reminder work retries rather than silently claiming delivery.
+12. Replay an action after a note is reviewed or deleted. Confirm it is a harmless no-op.
+
+The CI workflow does not run an emulator or Android instrumentation suite for these cases. Validate them on an emulator and a physical device before release.
+
+## Android Digital Wellbeing comparison
+
+To compare usage tracking with Android's system metrics:
+
+1. Grant Usage Access through **Settings → Apps → Special App Access → Usage Access → Doomscroller**.
+2. Use one monitored app for a known interval.
+3. Compare per-app foreground time with Android **Digital Wellbeing & Parental Controls**.
+4. Repeat across midnight and with the screen locked/off.
+5. Confirm a denied Usage Access permission is represented as unavailable, not as verified zero.
+
+## CI
+
+The GitHub Actions workflow runs:
+
+- `./gradlew testDebugUnitTest`
+- `./gradlew assembleDebug`
+- Uploads the debug APK as a workflow artifact.
+
+CI success verifies compilation and the configured JVM unit tests. It does not prove behaviour on all Android versions or OEM battery-management implementations.

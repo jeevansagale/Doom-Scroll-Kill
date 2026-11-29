@@ -26,4 +26,13 @@ sealed class Screen(val route: String) {
     }
     object RecommendationGuidance : Screen("recommendation_guidance")
     object Discovery : Screen("discovery")
+    object Notes : Screen("notes")
+    object NoteDetail : Screen("note_detail/{noteId}") {
+        fun createRoute(noteId: String): String {
+            require(com.example.doomscroller.notes.NoteNotificationActionPolicy.isValidNoteId(noteId)) {
+                "Invalid note identifier"
+            }
+            return "note_detail/${java.net.URLEncoder.encode(noteId, "UTF-8")}"
+        }
+    }
 }
