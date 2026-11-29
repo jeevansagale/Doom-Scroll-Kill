@@ -19,6 +19,12 @@
   <img src="https://img.shields.io/badge/Storage-Local--first-1A1A1A?style=flat-square" alt="Local first" />
 </p>
 
+<p align="center">
+  <strong><a href="https://github.com/jeevansagale/Doom-Scroll-Kill/releases/tag/v2.0">Get the v2.0 GitHub developer build</a></strong>
+  <br />
+  <sub>Early-testing debug APK — not a signed production release or Google Play listing.</sub>
+</p>
+
 ---
 
 ## Why it exists
