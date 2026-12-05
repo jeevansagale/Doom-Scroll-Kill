@@ -132,6 +132,14 @@ cd Doom-Scroll-Kill
 
 The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`.
 
+## Continuous improvement and APK artifacts
+
+The **Android Build and Tests** GitHub Actions workflow runs on every push to `main`, every pull request targeting `main`, a weekly scheduled health check, and manual dispatch. It runs the unit-test suite, builds the debug APK, and uploads the APK as the `doom-scroll-kill-debug-apk` workflow artifact when the run succeeds.
+
+The **Weekly Engineering Cycle** workflow queues a structured engineering review every Monday at 09:00 IST. Its checklist covers product UX, visual design, architecture, reliability, privacy, tests, and documentation.
+
+The weekly workflow creates or refreshes a GitHub issue; it does **not** autonomously run a coding agent or commit source changes. An agent or maintainer must pick up the task and execute the cycle. See [docs/maintenance-cycle.md](docs/maintenance-cycle.md) and [docs/testing.md](docs/testing.md).
+
 ## Architecture
 
 ```text
@@ -169,7 +177,7 @@ Key implementation details:
 
 Run the unit tests and debug build before submitting changes. Keep reminders honest: a notification that was not successfully posted must never be counted as ignored or trigger a restriction.
 
-See [AGENTS.md](AGENTS.md) and [docs/testing.md](docs/testing.md) for development rules.
+See [AGENTS.md](AGENTS.md), [docs/testing.md](docs/testing.md), and [docs/maintenance-cycle.md](docs/maintenance-cycle.md) for development rules and the recurring engineering process.
 
 ## License
 
