@@ -86,10 +86,23 @@ To compare usage tracking with Android's system metrics:
 
 ## CI
 
-The GitHub Actions workflow runs:
+The **Android Build and Tests** GitHub Actions workflow runs on:
+
+- Every push to `main`.
+- Every pull request targeting `main`.
+- A weekly scheduled health check (Monday, 09:30 IST).
+- Manual dispatch.
+
+It runs:
 
 - `./gradlew testDebugUnitTest`
 - `./gradlew assembleDebug`
-- Uploads the debug APK as a workflow artifact.
+- Uploads the debug APK as the `doom-scroll-kill-debug-apk` workflow artifact.
+
+A successful workflow therefore produces a downloadable debug APK for each successful run. The APK is a debug build, not a signed production release. Artifacts are stored by GitHub Actions and are not committed into the source tree.
 
 CI success verifies compilation and the configured JVM unit tests. It does not prove behaviour on all Android versions or OEM battery-management implementations.
+
+## Weekly engineering cycle
+
+The **Weekly Engineering Cycle** workflow opens or refreshes a GitHub issue every Monday at 09:00 IST. It queues a structured review of product UX, visual design, architecture, reliability, privacy, tests, and documentation. It does not run an AI coding agent or change application source by itself. See [docs/maintenance-cycle.md](maintenance-cycle.md) for the execution process.
