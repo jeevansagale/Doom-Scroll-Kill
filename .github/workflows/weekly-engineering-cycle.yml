@@ -1,0 +1,88 @@
+name: Weekly Engineering Cycle
+
+on:
+  schedule:
+    # Monday 09:00 IST (03:30 UTC)
+    - cron: "30 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  create-maintenance-task:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create or refresh the weekly engineering task
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const now = new Date();
+            const date = now.toISOString().slice(0, 10);
+            const titlePrefix = "Weekly engineering cycle";
+
+            const { data: openIssues } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: "open",
+              per_page: 100
+            });
+
+            const existing = openIssues.find(issue =>
+              !issue.pull_request && issue.title.startsWith(titlePrefix)
+            );
+
+            if (existing) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: existing.number,
+                body: [
+                  `## Weekly check-in — ${date}`,
+                  "",
+                  "Review the current main branch, latest Android CI result, product UX, visual design, architecture, reliability, privacy, and test coverage.",
+                  "",
+                  "Pick the highest-value unfinished improvement, implement it as a complete vertical slice, update tests/docs, commit the validated change to main, and verify the fresh debug APK artifact. Follow AGENTS.md and docs/maintenance-cycle.md.",
+                  "",
+                  "This scheduled workflow creates the task only; it does not run a coding agent or modify application source."
+                ].join("\n")
+              });
+              core.info(`Added the ${date} check-in to issue #${existing.number}.`);
+              return;
+            }
+
+            const body = [
+              `Scheduled engineering task for ${date}.`,
+              "",
+              "## Objective",
+              "Ship a meaningful improvement to Doom-Scroll-Kill across product experience, visual design, architecture, reliability, privacy, or test quality.",
+              "",
+              "## Checklist",
+              "- [ ] Read AGENTS.md, README.md, docs/testing.md, and docs/maintenance-cycle.md.",
+              "- [ ] Inspect current main, open issues, recent commits, and latest Android CI results.",
+              "- [ ] Select one evidence-backed, high-value improvement.",
+              "- [ ] Review relevant UI design, accessibility, and loading/empty/error/permission states.",
+              "- [ ] Preserve enforcement, notification, Recall Library, and privacy invariants.",
+              "- [ ] Implement the change and add/update regression tests.",
+              "- [ ] Update documentation and release notes where needed.",
+              "- [ ] Run ./gradlew testDebugUnitTest and ./gradlew assembleDebug.",
+              "- [ ] Commit validated changes to main and verify the Android Build and Tests run plus its APK artifact.",
+              "",
+              "## Guardrails",
+              "- Preserve the local-first privacy model. Do not add telemetry, cloud sync, or network transmission without an explicit product decision.",
+              "- Do not claim emulator/device validation from JVM tests or CI alone.",
+              "- Do not create superficial churn. If no worthwhile change is supported by evidence, document the audit and close the issue.",
+              "",
+              "Execution rules: AGENTS.md and docs/maintenance-cycle.md.",
+              "",
+              "> This scheduled workflow queues work; it does not execute an AI coding agent or commit application changes by itself."
+            ].join("\n");
+
+            const created = await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title: `${titlePrefix} — ${date}`,
+              body
+            });
+            core.info(`Created weekly engineering issue #${created.data.number}.`);
