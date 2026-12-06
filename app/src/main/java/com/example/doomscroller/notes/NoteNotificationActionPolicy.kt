@@ -24,6 +24,9 @@ object NoteNotificationActionPolicy {
         }.getOrDefault(false)
     }
 
+    fun isActionableNote(noteExists: Boolean, isReviewed: Boolean): Boolean =
+        noteExists && !isReviewed
+
     fun nextReminderTime(action: NoteNotificationAction, now: Long): Long? =
         when (action) {
             NoteNotificationAction.MARK_REVIEWED -> null

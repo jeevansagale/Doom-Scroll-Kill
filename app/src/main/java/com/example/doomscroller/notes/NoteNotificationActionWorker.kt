@@ -20,10 +20,22 @@ class NoteNotificationActionWorker(
 
         return runCatching {
             val repository = NotesRepository(applicationContext)
-            val note = repository.getNote(noteId) ?: return Result.success()
-            if (note.isReviewed) return Result.success()
-
+            val note = repository.getNote(noteId)
             val scheduler = NoteReminderScheduler(applicationContext)
+
+            // Notification actions can be replayed after a partial execution or after
+            // the note was deleted elsewhere. Remove stale work and UI in either case.
+            if (!NoteNotificationActionPolicy.isActionableNote(
+                    noteExists = note != null,
+                    isReviewed = note?.isReviewed ?: false
+                )
+            ) {
+                scheduler.cancel(noteId)
+                NoteNotificationCenter.cancel(applicationContext, noteId)
+                return@runCatching Result.success()
+            }
+
+            val activeNote = requireNotNull(note)
             when (action) {
                 NoteNotificationAction.MARK_REVIEWED -> {
                     repository.markReviewed(noteId)
@@ -33,12 +45,13 @@ class NoteNotificationActionWorker(
                     val reminderAt = NoteNotificationActionPolicy.nextReminderTime(
                         action,
                         System.currentTimeMillis()
-                    ) ?: return Result.success()
-                    val updated = repository.snoozeNote(noteId, reminderAt) ?: return Result.success()
+                    ) ?: return@runCatching Result.success()
+                    val updated = repository.snoozeNote(noteId, reminderAt)
+                        ?: return@runCatching Result.success()
                     scheduler.schedule(updated)
                 }
             }
-            NoteNotificationCenter.cancel(applicationContext, noteId)
+            NoteNotificationCenter.cancel(applicationContext, activeNote.id)
             NoteNotificationCenter.refreshGroupSummary(applicationContext)
             Result.success()
         }.getOrElse { Result.retry() }
