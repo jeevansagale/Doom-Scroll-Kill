@@ -2,7 +2,7 @@
 
 ## Automated unit tests
 
-The repository currently contains **85 JUnit unit tests** across 12 test files.
+The repository currently contains **86 JUnit unit tests** across 12 test files.
 
 | Subsystem | Coverage |
 |---|---|
@@ -12,6 +12,7 @@ The repository currently contains **85 JUnit unit tests** across 12 test files.
 | Learning content | Question and quote validation, distinct question selection, rotation without immediate repeats |
 | Discovery | Curated content repositories, cache behaviour and ViewModel state |
 | Security and edge cases | Intent validation, stale event IDs, self-lockout protection, input boundaries and state transitions |
+| Recall Library | Notification action validation, snooze timing, grouping policy, and inactive-note action handling |
 
 Run the suite:
 
@@ -43,7 +44,7 @@ The current CI workflow runs unit tests and builds the debug APK. It does not ye
 ### Import and persistence
 
 1. Save a pasted note and restart the application. Confirm that the note remains in the Recall Library.
-2. Import a `.txt`, `.md`, or `.json` file. Confirm that its text is stored and displayed.
+2. Import a `.txt`, `.md`, or `.json` file. Confirm its text is stored and displayed.
 3. Import a PDF and a handwritten-page image. Confirm each attachment is copied into app-private storage and opens in an external viewer.
 4. Share text from a chat/agent application using Android Share. Confirm that a local note is created and the Notes screen opens.
 5. Mark a note as revisited and confirm that its scheduled reminder is cancelled. Delete a note and confirm its reminder is cancelled as well.
@@ -70,7 +71,7 @@ The current CI workflow runs unit tests and builds the debug APK. It does not ye
 9. Dismiss one child notification and confirm the summary no longer lists it.
 10. With a secure lock screen enabled, verify that only generic public-version notification text is visible. Note titles, excerpts, and images must remain private.
 11. Disable notifications or the Knowledge reminders channel. Confirm the note itself can still be saved, while reminder work retries rather than silently claiming delivery.
-12. Replay an action after a note is reviewed or deleted. Confirm it is a harmless no-op.
+12. Replay an action after a note is reviewed or deleted. Confirm it is a harmless no-op and stale notification/work entries are cleaned up.
 
 The CI workflow does not run an emulator or Android instrumentation suite for these cases. Validate them on an emulator and a physical device before release.
 
@@ -99,10 +100,10 @@ It runs:
 - `./gradlew assembleDebug`
 - Uploads the debug APK as the `doom-scroll-kill-debug-apk` workflow artifact.
 
-A successful workflow therefore produces a downloadable debug APK for each successful run. The APK is a debug build, not a signed production release. Artifacts are stored by GitHub Actions and are not committed into the source tree.
+A successful workflow therefore produces a downloadable debug APK for each successful run. The debug APK is not a signed production release. Artifacts are stored by GitHub Actions and are not committed into the source tree.
 
 CI success verifies compilation and the configured JVM unit tests. It does not prove behaviour on all Android versions or OEM battery-management implementations.
 
 ## Weekly engineering cycle
 
-The **Weekly Engineering Cycle** workflow opens or refreshes a GitHub issue every Monday at 09:00 IST. It queues a structured review of product UX, visual design, architecture, reliability, privacy, tests, and documentation. It does not run an AI coding agent or change application source by itself. See [docs/maintenance-cycle.md](maintenance-cycle.md) for the execution process.
+The **Weekly Engineering Cycle** workflow opens or refreshes a GitHub issue every Monday at 09:00 IST. It queues a structured review of product UX, visual design, architecture, reliability, privacy, tests, and documentation. It does not run an AI coding agent or change application source by itself. See [maintenance-cycle.md](maintenance-cycle.md).

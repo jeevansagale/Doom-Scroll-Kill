@@ -32,6 +32,14 @@ class NoteNotificationActionTest {
     }
 
     @Test
+    fun `deleted and reviewed notes are not actionable`() {
+        assertTrue(NoteNotificationActionPolicy.isActionableNote(noteExists = true, isReviewed = false))
+        assertFalse(NoteNotificationActionPolicy.isActionableNote(noteExists = false, isReviewed = false))
+        assertFalse(NoteNotificationActionPolicy.isActionableNote(noteExists = true, isReviewed = true))
+        assertFalse(NoteNotificationActionPolicy.isActionableNote(noteExists = false, isReviewed = true))
+    }
+
+    @Test
     fun `snooze action schedules one hour ahead and mark reviewed has no new reminder time`() {
         val now = 1_000_000L
         assertEquals(
@@ -45,6 +53,7 @@ class NoteNotificationActionTest {
     fun `snooze duration is fixed and not supplied by notification intent`() {
         assertEquals(60 * 60 * 1000L, NoteNotificationActionPolicy.SNOOZE_DURATION_MILLIS)
     }
+
     @Test
     fun `one due note stays standalone and two or more are grouped`() {
         assertFalse(NoteNotificationGroupPolicy.shouldShowSummary(0))
@@ -52,5 +61,4 @@ class NoteNotificationActionTest {
         assertTrue(NoteNotificationGroupPolicy.shouldShowSummary(2))
         assertTrue(NoteNotificationGroupPolicy.shouldShowSummary(5))
     }
-
 }
