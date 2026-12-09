@@ -109,18 +109,27 @@ object NoteNotificationCenter {
             NotificationManagerCompat.from(appContext).cancel(GROUP_SUMMARY_TAG, GROUP_SUMMARY_ID)
             activeIds.firstOrNull()?.let { noteId ->
                 val note = NotesRepository(appContext).getNote(noteId)
-                if (note != null && !note.isReviewed) {
-                    val content = NoteNotificationContentBuilder.build(note)
+                if (NoteNotificationActionPolicy.isActionableNote(
+                        noteExists = note != null,
+                        isReviewed = note?.isReviewed ?: false
+                    )
+                ) {
+                    val activeNote = requireNotNull(note)
+                    val content = NoteNotificationContentBuilder.build(activeNote)
                     val pending = openPendingIntent(appContext, noteId, notificationId(noteId))
-                    val bitmap = if (note.hasAttachment) NoteAttachmentPreviewLoader(appContext).load(note) else null
+                    val bitmap = if (activeNote.hasAttachment) NoteAttachmentPreviewLoader(appContext).load(activeNote) else null
                     NotificationManagerCompat.from(appContext).notify(
                         noteTag(noteId),
                         notificationId(noteId),
                         buildChildNotification(
-                            appContext, note, content, pending, bitmap,
+                            appContext, activeNote, content, pending, bitmap,
                             grouped = false, onlyAlertOnce = true
                         )
                     )
+                } else {
+                    // A single surviving system notification can outlive its note.
+                    // Remove it rather than leaving an orphan after the group summary is dismissed.
+                    NotificationManagerCompat.from(appContext).cancel(noteTag(noteId), notificationId(noteId))
                 }
             }
             return

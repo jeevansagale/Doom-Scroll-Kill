@@ -72,6 +72,7 @@ The current CI workflow runs unit tests and builds the debug APK. It does not ye
 10. With a secure lock screen enabled, verify that only generic public-version notification text is visible. Note titles, excerpts, and images must remain private.
 11. Disable notifications or the Knowledge reminders channel. Confirm the note itself can still be saved, while reminder work retries rather than silently claiming delivery.
 12. Replay an action after a note is reviewed or deleted. Confirm it is a harmless no-op and stale notification/work entries are cleaned up.
+13. With exactly one note notification remaining, delete or mark its note reviewed elsewhere. Confirm the standalone notification is removed and no orphan remains after group-summary refresh.
 
 The CI workflow does not run an emulator or Android instrumentation suite for these cases. Validate them on an emulator and a physical device before release.
 
