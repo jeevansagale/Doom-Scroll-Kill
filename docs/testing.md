@@ -60,6 +60,8 @@ The current CI workflow runs unit tests and builds the debug APK. It does not ye
 
 ### Quick Recall notifications
 
+0. Schedule exactly one due note. Confirm its notification is presented as a standalone notification (not a grouped child without a summary). Then schedule a second note and confirm the summary appears; dismiss or review one child and confirm the remaining note returns to standalone presentation.
+
 1. Create a text note with a future reminder and confirm its collapsed notification shows the title, short excerpt, source type, and estimated reading time.
 2. Expand the notification. Confirm the longer preview is readable and respects the 1,000-character cap.
 3. Tap the notification body. Confirm Quick Read opens the exact note rather than the general note list.
