@@ -105,36 +105,6 @@ object NoteNotificationCenter {
             }
             .distinct()
 
-        if (!NoteNotificationGroupPolicy.shouldShowSummary(activeIds.size)) {
-            NotificationManagerCompat.from(appContext).cancel(GROUP_SUMMARY_TAG, GROUP_SUMMARY_ID)
-            activeIds.firstOrNull()?.let { noteId ->
-                val note = NotesRepository(appContext).getNote(noteId)
-                if (NoteNotificationActionPolicy.isActionableNote(
-                        noteExists = note != null,
-                        isReviewed = note?.isReviewed ?: false
-                    )
-                ) {
-                    val activeNote = requireNotNull(note)
-                    val content = NoteNotificationContentBuilder.build(activeNote)
-                    val pending = openPendingIntent(appContext, noteId, notificationId(noteId))
-                    val bitmap = if (activeNote.hasAttachment) NoteAttachmentPreviewLoader(appContext).load(activeNote) else null
-                    NotificationManagerCompat.from(appContext).notify(
-                        noteTag(noteId),
-                        notificationId(noteId),
-                        buildChildNotification(
-                            appContext, activeNote, content, pending, bitmap,
-                            grouped = false, onlyAlertOnce = true
-                        )
-                    )
-                } else {
-                    // A single surviving system notification can outlive its note.
-                    // Remove it rather than leaving an orphan after the group summary is dismissed.
-                    NotificationManagerCompat.from(appContext).cancel(noteTag(noteId), notificationId(noteId))
-                }
-            }
-            return
-        }
-
         val notes = activeIds.mapNotNull { id ->
             NotesRepository(appContext).getNote(id)?.takeUnless { it.isReviewed }
         }
