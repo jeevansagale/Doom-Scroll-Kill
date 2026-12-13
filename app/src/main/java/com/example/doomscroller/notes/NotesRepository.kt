@@ -111,7 +111,14 @@ class NotesRepository(context: Context) {
         val safeExtension = extension.takeIf { it.matches(Regex("[a-z0-9]{1,8}")) }
             ?: if (isPdf) "pdf" else "img"
         val attachment = File(notesDirectory, "${UUID.randomUUID()}.$safeExtension")
-        attachment.writeBytes(bytes)
+        try {
+            attachment.writeBytes(bytes)
+        } catch (error: Exception) {
+            // FileOutputStream may leave a partial file when storage runs out or I/O fails.
+            // Do not leave an unreferenced attachment in app-private storage.
+            attachment.delete()
+            throw error
+        }
 
         val now = System.currentTimeMillis()
         val note = FocusNote(
