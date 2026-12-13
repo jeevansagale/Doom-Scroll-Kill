@@ -1,13 +1,16 @@
 package com.example.doomscroller.domain
 
+import com.example.doomscroller.data.AppRule
 import com.example.doomscroller.data.EnforcementState
 import com.example.doomscroller.data.PendingIntervention
 import com.example.doomscroller.data.PreferencesManager
 import com.example.doomscroller.data.ReminderSession
+import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 
 class RestrictionEnforcementTest {
     private val evaluator = ReminderEscalationEvaluator()
@@ -56,7 +59,8 @@ class RestrictionEnforcementTest {
             session = session,
             isForeground = false,
             currentUsageMillis = 6 * 60_000L,
-            intervalMinutes = 5,
+            dailyLimitMinutes = 5,
+            reminderIntervalMinutes = 5,
             ignoredLimit = 3,
             now = start + 60_000L,
             restrictionDurationMinutes = 10,
@@ -120,15 +124,36 @@ class RestrictionEnforcementTest {
     }
 
     @Test
-    fun `duplicate timeout cannot be processed after pending record is resolved`() {
-        val pending = PendingIntervention(
-            eventId = "resolved",
-            packageName = testPackage,
-            startTimeMillis = 1_000L,
-            deadlineMillis = 61_000L
+    fun `duplicate timeout cannot increment ignoredCount twice in EnforcementManager`() {
+        val prefs = FakeEnforcementPreferences()
+        val gateway = FakeEnforcementPlatformGateway()
+        var now = 100_000L
+        val manager = EnforcementManager(
+            prefs = prefs,
+            gateway = gateway,
+            clock = { now },
+            dispatcher = Dispatchers.Unconfined,
+            runStartupRecoveryAsync = false
         )
-        val resolved = pending.copy(isTimedOut = true)
-        assertTrue(resolved.isTimedOut)
-        assertFalse(!resolved.isAcknowledged && !resolved.isTimedOut)
+        try {
+            val rule = AppRule(testPackage, limitMinutes = 5, isEnabled = true)
+            prefs.rules[testPackage] = rule
+            prefs.ignoredLimit = 3
+
+            manager.evaluateRules(
+                usageMap = mapOf(testPackage to 5 * 60_000L),
+                rules = listOf(rule),
+                foregroundPackage = testPackage,
+                currentDate = LocalDate.of(2026, 10, 18)
+            )
+            val eventId = prefs.getPendingIntervention(testPackage)!!.eventId
+
+            now += 60_000L
+            assertTrue(manager.triggerNoAckTimeout(testPackage, eventId, now))
+            assertFalse(manager.triggerNoAckTimeout(testPackage, eventId, now + 1_000L))
+            assertEquals(1, manager.getReminderSession(testPackage).ignoredCount)
+        } finally {
+            manager.shutdownForTesting()
+        }
     }
 }

@@ -23,8 +23,12 @@ jobs:
         run: chmod +x ./gradlew
       - name: Run unit tests
         run: ./gradlew testDebugUnitTest
+      - name: Run Android Lint
+        run: ./gradlew lintDebug
       - name: Build debug APK
         run: ./gradlew assembleDebug
+      - name: Build release APK (R8 verification)
+        run: ./gradlew assembleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: doom-scroll-kill-debug-apk

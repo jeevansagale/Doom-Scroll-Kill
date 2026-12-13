@@ -3,7 +3,7 @@
 ## Product and design principles
 
 - Build a **strict but respectful** digital-wellbeing tool. Use clear limits, calm explanations, and visible user-controlled exits. Do not shame the user.
-- Preserve the Bauhaus visual system: warm cream canvas, high-contrast typography, red/blue/yellow accents, square corners, visible borders, and accessible touch targets (at least 48 dp for primary controls).
+- Follow the Material 3 Expressive visual system (see `docs/design-system-m3-expressive.md`): dynamic color on Android 12+ with calm expressive light/dark fallback palettes, rounded geometry across the shape scale (zero `0.dp` square corners), physics-based spring motion via `MotionScheme.expressive()`, Jetpack Compose Styles API (`ComponentStyles` + `Modifier.styleable`), high-contrast tonal pairings, and accessible touch targets (at least 48 dp for primary controls).
 - Make the alternative to scrolling easy: users can save useful material and schedule a deliberate revisit.
 
 ## Enforcement invariants

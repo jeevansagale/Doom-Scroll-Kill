@@ -92,6 +92,7 @@ class NotificationCoordinator(private val context: Context) {
         ignoredCount: Int,
         limitCount: Int,
         intervalMinutes: Int,
+        usedMinutes: Int = reminderNumber * intervalMinutes,
         eventId: String? = null
     ): Boolean {
         if (!permissionManager.hasNotificationPermission() ||
@@ -144,11 +145,11 @@ class NotificationCoordinator(private val context: Context) {
                 )
             }
 
-            val title = "Reminder #$reminderNumber: $appName (${reminderNumber * intervalMinutes}m spent)"
+            val title = "Reminder #$reminderNumber: $appName (${usedMinutes}m used today)"
             val body = if (ignoredCount > 0) {
-                "$ignoredCount reminders ignored. Cooldown enforcement will activate at $limitCount."
+                "$ignoredCount reminders ignored ($usedMinutes m today). Cooldown enforcement activates at $limitCount."
             } else {
-                "You have been using $appName for ${reminderNumber * intervalMinutes} minutes. Step away to maintain focus."
+                "You have used $appName for ${usedMinutes}m today (reminder every ${intervalMinutes}m). Step away to maintain focus."
             }
 
             val builder = NotificationCompat.Builder(context, CHANNEL_WARNINGS)
@@ -192,8 +193,16 @@ class NotificationCoordinator(private val context: Context) {
         destinationPackage: String? = null,
         destinationAppName: String? = null
     ): Boolean {
-        if (!permissionManager.hasNotificationPermission()) {
-            Log.w(TAG, "POST_NOTIFICATIONS not granted. Cannot post warning for $packageName")
+        if (!permissionManager.hasNotificationPermission() ||
+            !notificationManager.areNotificationsEnabled()
+        ) {
+            Log.w(TAG, "Notification permission or app notifications disabled. Cannot post warning for $packageName")
+            return false
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            notificationManager.getNotificationChannel(CHANNEL_WARNINGS)?.importance == NotificationManager.IMPORTANCE_NONE
+        ) {
+            Log.w(TAG, "Warning channel disabled. Cannot post warning for $packageName")
             return false
         }
 
@@ -243,7 +252,7 @@ class NotificationCoordinator(private val context: Context) {
 
             val remainingMin = remainingSeconds / 60
             val remainingSec = remainingSeconds % 60
-            val countdownStr = String.format("%02d:%02d", remainingMin, remainingSec)
+            val countdownStr = String.format(java.util.Locale.US, "%02d:%02d", remainingMin, remainingSec)
 
             val title = if (isPenaltyActive) {
                 "Learning Gate Required: $appName"
@@ -273,9 +282,11 @@ class NotificationCoordinator(private val context: Context) {
                 .setCategory(NotificationCompat.CATEGORY_ALARM)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setContentIntent(primaryContentIntent)
-                .setFullScreenIntent(primaryContentIntent, true) // Heads-up / full-screen intent
                 .setAutoCancel(false)
                 .setOngoing(isPenaltyActive)
+            if (permissionManager.canUseFullScreenIntent()) {
+                builder.setFullScreenIntent(primaryContentIntent, true)
+            }
 
             // Add Learning Gate action
             builder.addAction(

@@ -1,12 +1,9 @@
 package com.example.doomscroller.domain.learning
 
-import android.util.Log
-
 object QuestionBank {
-    private const val TAG = "QuestionBank"
 
     val allQuestions: List<EducationalQuestion> by lazy {
-        val list = listOf(
+        listOf(
             // =========================================================================
             // 1. Intentional versus Habitual Use
             // =========================================================================
@@ -561,12 +558,12 @@ object QuestionBank {
                 difficulty = QuestionDifficulty.MEDIUM,
                 questionText = "Why do shared digital-free spaces (such as phone-free dinner tables or walks) strengthen social bonds?",
                 options = listOf(
-                    "They create a shared shared container where spontaneous, unhurried communication can naturally unfold",
+                    "They create a shared container where spontaneous, unhurried communication can naturally unfold",
                     "They force everyone to argue about technology constantly",
                     "They reduce the amount of oxygen in the room",
                     "They prevent people from knowing the current weather forecast"
                 ),
-                correctAnswer = "They create a shared shared container where spontaneous, unhurried communication can naturally unfold",
+                correctAnswer = "They create a shared container where spontaneous, unhurried communication can naturally unfold",
                 explanation = "Without the escape hatch of an immediate screen, people lean in and discover shared warmth and humor.",
                 tags = listOf("connection", "phone-free", "community")
             ),
@@ -813,16 +810,6 @@ object QuestionBank {
                 tags = listOf("graph", "shortest-path")
             )
         )
-
-        // Sanity check all questions at load time
-        for (q in list) {
-            try {
-                Log.d(TAG, "Validated question: ${q.id}")
-            } catch (e: Exception) {
-                Log.e(TAG, "Malformed question ${q.id} in bank!", e)
-            }
-        }
-        list
     }
 
     fun getQuestionById(id: String): EducationalQuestion? {
@@ -830,8 +817,9 @@ object QuestionBank {
     }
 
     fun selectDistinctQuestions(count: Int, excludeIds: Set<String> = emptySet()): List<EducationalQuestion> {
-        val eligible = allQuestions.filter { it.id !in excludeIds }
-        val pool = if (eligible.size >= count) eligible else allQuestions
+        val wellbeingPool = allQuestions.filter { it.category != QuestionCategory.DSA }
+        val eligible = wellbeingPool.filter { it.id !in excludeIds }
+        val pool = if (eligible.size >= count) eligible else wellbeingPool
         return pool.shuffled().take(count)
     }
 }

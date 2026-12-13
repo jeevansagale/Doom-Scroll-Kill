@@ -2,16 +2,24 @@ package com.example.doomscroller.ui.navigation
 
 import android.app.Activity
 import android.content.Intent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import com.example.doomscroller.feature.discovery.ui.DiscoveryScreen
+import com.example.doomscroller.notes.NotesViewModel
 import com.example.doomscroller.platform.PermissionManager
 import com.example.doomscroller.ui.AppViewModel
 import com.example.doomscroller.ui.screens.AppRuleEditorScreen
@@ -20,13 +28,11 @@ import com.example.doomscroller.ui.screens.DashboardScreen
 import com.example.doomscroller.ui.screens.HistorySettingsScreen
 import com.example.doomscroller.ui.screens.InterruptionScreen
 import com.example.doomscroller.ui.screens.LearningGateScreen
-import com.example.doomscroller.ui.screens.OnboardingScreen
-import com.example.doomscroller.ui.screens.NotesScreen
 import com.example.doomscroller.ui.screens.NoteDetailScreen
-import com.example.doomscroller.notes.NotesViewModel
+import com.example.doomscroller.ui.screens.NotesScreen
+import com.example.doomscroller.ui.screens.OnboardingScreen
 import com.example.doomscroller.ui.screens.PermissionSetupScreen
 import com.example.doomscroller.ui.screens.RecommendationGuidanceScreen
-import com.example.doomscroller.feature.discovery.ui.DiscoveryScreen
 
 @Composable
 fun DoomscrollerNavGraph(
@@ -39,10 +45,30 @@ fun DoomscrollerNavGraph(
     val context = LocalContext.current
     val permissionManager = remember { PermissionManager(context) }
 
+    val motionScheme = MaterialTheme.motionScheme
+    val spatialSpec = motionScheme.defaultSpatialSpec<IntOffset>()
+    val effectsSpec = motionScheme.defaultEffectsSpec<Float>()
+
     NavHost(
         navController = navController,
         startDestination = startDestination,
-        modifier = modifier
+        modifier = modifier,
+        enterTransition = {
+            fadeIn(animationSpec = effectsSpec) +
+                slideInHorizontally(animationSpec = spatialSpec) { fullWidth -> fullWidth / 12 }
+        },
+        exitTransition = {
+            fadeOut(animationSpec = effectsSpec) +
+                slideOutHorizontally(animationSpec = spatialSpec) { fullWidth -> -fullWidth / 16 }
+        },
+        popEnterTransition = {
+            fadeIn(animationSpec = effectsSpec) +
+                slideInHorizontally(animationSpec = spatialSpec) { fullWidth -> -fullWidth / 12 }
+        },
+        popExitTransition = {
+            fadeOut(animationSpec = effectsSpec) +
+                slideOutHorizontally(animationSpec = spatialSpec) { fullWidth -> fullWidth / 16 }
+        }
     ) {
         composable(route = Screen.Onboarding.route) {
             OnboardingScreen(
@@ -68,7 +94,7 @@ fun DoomscrollerNavGraph(
             PermissionSetupScreen(
                 hasUsageAccess = hasUsageAccess,
                 hasNotificationPermission = hasNotificationPermission,
-                onUsageAccessClick = { 
+                onUsageAccessClick = {
                     appViewModel.checkPermissions()
                 },
                 onNotificationClick = {
@@ -106,6 +132,9 @@ fun DoomscrollerNavGraph(
                 },
                 onNotesClick = {
                     navController.navigate(Screen.Notes.route)
+                },
+                onPermissionsClick = {
+                    navController.navigate(Screen.PermissionSetup.route)
                 }
             )
         }
@@ -117,7 +146,8 @@ fun DoomscrollerNavGraph(
                     navController.navigate(Screen.AppRuleEditor.createRoute(packageName)) {
                         popUpTo(Screen.ChooseApps.route) { inclusive = true }
                     }
-                }
+                },
+                onBackClick = { navController.popBackStack() }
             )
         }
 
@@ -128,18 +158,23 @@ fun DoomscrollerNavGraph(
                 viewModel = appViewModel,
                 onSaveClick = {
                     navController.popBackStack()
-                }
+                },
+                onBackClick = { navController.popBackStack() }
             )
         }
 
         composable(route = Screen.HistorySettings.route) {
-            HistorySettingsScreen(viewModel = appViewModel)
+            HistorySettingsScreen(
+                viewModel = appViewModel,
+                onBackClick = { navController.popBackStack() }
+            )
         }
 
         composable(route = Screen.Interruption.route) { backStackEntry ->
             val packageName = backStackEntry.arguments?.getString("packageName") ?: ""
             InterruptionScreen(
                 packageName = packageName,
+                viewModel = appViewModel,
                 onLeaveAppClick = {
                     val homeIntent = Intent(Intent.ACTION_MAIN).apply {
                         addCategory(Intent.CATEGORY_HOME)

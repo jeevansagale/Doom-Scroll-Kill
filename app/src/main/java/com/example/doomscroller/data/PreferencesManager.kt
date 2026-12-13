@@ -66,7 +66,8 @@ data class ReminderSession(
     val activeQuoteId: String? = null,
     val learningQuestions: List<String> = emptyList(),
     val answeredQuestions: List<String> = emptyList(),
-    val isLearningGateCompleted: Boolean = false
+    val isLearningGateCompleted: Boolean = false,
+    val sessionDate: String = ""
 ) {
     fun isPenaltyExpired(now: Long = System.currentTimeMillis()): Boolean =
         isEnforcementActive && now >= enforcementEndTimeMillis
@@ -87,7 +88,7 @@ data class ReminderSession(
         get() = isRestrictionSatisfied(System.currentTimeMillis())
 }
 
-class PreferencesManager(context: Context) : com.example.doomscroller.domain.NotificationPolicyPreferences {
+class PreferencesManager(context: Context) : com.example.doomscroller.domain.EnforcementPreferences {
     private val prefs: SharedPreferences = context.getSharedPreferences("doomscroller_rules", Context.MODE_PRIVATE)
 
     fun getRules(): List<AppRule> {
@@ -97,7 +98,7 @@ class PreferencesManager(context: Context) : com.example.doomscroller.domain.Not
             if (key.startsWith("warning_") || key.startsWith("active_penalty") ||
                 key.startsWith("setting_") || key.startsWith("pref_") ||
                 key.startsWith("history_") || key.startsWith("last_active_") ||
-                key.startsWith("session_")) continue
+                key.startsWith("session_") || key.startsWith("pending_intervention_")) continue
             if (value is String) {
                 // simple serialization: limitMinutes,isEnabled
                 val parts = value.split(",")
@@ -111,7 +112,7 @@ class PreferencesManager(context: Context) : com.example.doomscroller.domain.Not
         return rules
     }
 
-    fun getRule(packageName: String): AppRule? {
+    override fun getRule(packageName: String): AppRule? {
         val value = prefs.getString(packageName, null) ?: return null
         val parts = value.split(",")
         if (parts.size == 2) {
@@ -127,40 +128,19 @@ class PreferencesManager(context: Context) : com.example.doomscroller.domain.Not
     }
 
     fun removeRule(packageName: String) {
-        prefs.edit()
+        val editor = prefs.edit()
             .remove(packageName)
             .remove("active_penalty_$packageName")
-            .remove("active_penalty")
             .remove("warning_$packageName")
             .remove("session_$packageName")
             .remove("pending_intervention_$packageName")
             .remove("history_$packageName")
             .remove("last_active_$packageName")
-            .apply()
-    }
-
-    fun getWarningState(packageName: String): com.example.doomscroller.domain.WarningState? {
-        val str = prefs.getString("warning_$packageName", null) ?: return null
-        val parts = str.split(";")
-        if (parts.size >= 4) {
-            val date = try { java.time.LocalDate.parse(parts[1]) } catch (e: Exception) { return null }
-            val count = parts[2].toIntOrNull() ?: return null
-            val time = parts[3].toLongOrNull() ?: return null
-            val penaltyEnd = if (parts.size >= 5) parts[4].toLongOrNull() ?: 0L else 0L
-            return com.example.doomscroller.domain.WarningState(parts[0], date, count, time, penaltyEnd)
+        val legacy = prefs.getString("active_penalty", null)?.let { parsePenaltyString(it) }
+        if (legacy?.packageName == packageName) {
+            editor.remove("active_penalty")
         }
-        return null
-    }
-
-    fun saveWarningState(state: com.example.doomscroller.domain.WarningState) {
-        prefs.edit().putString(
-            "warning_${state.packageName}",
-            "${state.packageName};${state.date};${state.warningCount};${state.lastWarningTimeMillis};${state.penaltyEndTimeMillis}"
-        ).apply()
-    }
-
-    fun clearWarningState(packageName: String) {
-        prefs.edit().remove("warning_$packageName").apply()
+        editor.apply()
     }
 
     private fun parsePenaltyString(str: String): PenaltyInfo? {
@@ -176,7 +156,7 @@ class PreferencesManager(context: Context) : com.example.doomscroller.domain.Not
         return null
     }
 
-    fun getActivePenalty(packageName: String): PenaltyInfo? {
+    override fun getActivePenalty(packageName: String): PenaltyInfo? {
         val str = prefs.getString("active_penalty_$packageName", null)
             ?: prefs.getString("active_penalty", null)
             ?: return null
@@ -184,7 +164,7 @@ class PreferencesManager(context: Context) : com.example.doomscroller.domain.Not
         return if (parsed?.packageName == packageName) parsed else null
     }
 
-    fun getAllActivePenalties(): Map<String, PenaltyInfo> {
+    override fun getAllActivePenalties(): Map<String, PenaltyInfo> {
         val result = mutableMapOf<String, PenaltyInfo>()
         for ((key, value) in prefs.all) {
             if (key.startsWith("active_penalty_") && value is String) {
@@ -207,7 +187,7 @@ class PreferencesManager(context: Context) : com.example.doomscroller.domain.Not
         return getAllActivePenalties().values.firstOrNull()
     }
 
-    fun saveActivePenalty(penalty: PenaltyInfo) {
+    override fun saveActivePenalty(penalty: PenaltyInfo) {
         prefs.edit()
             .putString(
                 "active_penalty_${penalty.packageName}",
@@ -217,11 +197,13 @@ class PreferencesManager(context: Context) : com.example.doomscroller.domain.Not
             .apply()
     }
 
-    fun clearActivePenalty(packageName: String) {
-        prefs.edit()
-            .remove("active_penalty_$packageName")
-            .remove("active_penalty")
-            .apply()
+    override fun clearActivePenalty(packageName: String) {
+        val editor = prefs.edit().remove("active_penalty_$packageName")
+        val legacy = prefs.getString("active_penalty", null)?.let { parsePenaltyString(it) }
+        if (legacy?.packageName == packageName) {
+            editor.remove("active_penalty")
+        }
+        editor.apply()
     }
 
     fun clearActivePenalty() {
@@ -300,7 +282,7 @@ class PreferencesManager(context: Context) : com.example.doomscroller.domain.Not
     }
 
     // --- Z - Ignored Reminder Limit (1..10, default: 3) ---
-    fun getIgnoredReminderLimit(): Int {
+    override fun getIgnoredReminderLimit(): Int {
         val value = prefs.getInt("setting_ignored_reminder_limit", 3)
         return value.coerceIn(1, 10)
     }
@@ -311,7 +293,7 @@ class PreferencesManager(context: Context) : com.example.doomscroller.domain.Not
     }
 
     // --- Configurable Destination App Setting ---
-    fun getDestinationPackage(): String? {
+    override fun getDestinationPackage(): String? {
         val pkg = prefs.getString("setting_destination_package", null)
         return if (pkg.isNullOrBlank()) null else pkg
     }
@@ -361,6 +343,7 @@ class PreferencesManager(context: Context) : com.example.doomscroller.domain.Not
             val isLearningCompleted = if (parts.size >= 15) {
                 parts[14].toBooleanStrictOrNull() ?: false
             } else false
+            val sessionDate = if (parts.size >= 16) parts[15] else ""
             return ReminderSession(
                 packageName = pkg,
                 qualifyingUsageMillis = usage,
@@ -376,33 +359,35 @@ class PreferencesManager(context: Context) : com.example.doomscroller.domain.Not
                 activeQuoteId = quoteId,
                 learningQuestions = learningQuestions,
                 answeredQuestions = answeredQuestions,
-                isLearningGateCompleted = isLearningCompleted
+                isLearningGateCompleted = isLearningCompleted,
+                sessionDate = sessionDate
             )
         }
         return null
     }
 
-    fun getReminderSession(packageName: String): ReminderSession {
+    override fun getReminderSession(packageName: String): ReminderSession {
         val str = prefs.getString("session_$packageName", null) ?: return ReminderSession(packageName = packageName)
         return parseReminderSession(str) ?: ReminderSession(packageName = packageName)
     }
 
-    fun saveReminderSession(session: ReminderSession) {
+    override fun saveReminderSession(session: ReminderSession) {
         val quoteStr = session.activeQuoteId ?: ""
         val questionsStr = session.learningQuestions.joinToString("|")
         val answeredStr = session.answeredQuestions.joinToString("|")
         val serialized = "${session.packageName};${session.qualifyingUsageMillis};${session.reminderCount};" +
                 "${session.ignoredCount};${session.lastReminderTimeMillis};${session.isAcknowledged};" +
                 "${session.isEnforcementActive};${session.enforcementStartTimeMillis};${session.enforcementEndTimeMillis};" +
-                "${session.currentState.name};${session.hasEnforcedThisEpisode};$quoteStr;$questionsStr;$answeredStr;${session.isLearningGateCompleted}"
+                "${session.currentState.name};${session.hasEnforcedThisEpisode};$quoteStr;$questionsStr;$answeredStr;" +
+                "${session.isLearningGateCompleted};${session.sessionDate}"
         prefs.edit().putString("session_${session.packageName}", serialized).apply()
     }
 
-    fun clearReminderSession(packageName: String) {
+    override fun clearReminderSession(packageName: String) {
         prefs.edit().remove("session_$packageName").apply()
     }
 
-    fun getAllReminderSessions(): Map<String, ReminderSession> {
+    override fun getAllReminderSessions(): Map<String, ReminderSession> {
         val map = mutableMapOf<String, ReminderSession>()
         for ((key, value) in prefs.all) {
             if (key.startsWith("session_") && value is String) {
@@ -415,17 +400,17 @@ class PreferencesManager(context: Context) : com.example.doomscroller.domain.Not
     }
 
     // --- Quote Rotation Persistence ---
-    fun getLastDisplayedQuoteId(): String? {
+    override fun getLastDisplayedQuoteId(): String? {
         val id = prefs.getString("pref_last_displayed_quote_id", null)
         return if (id.isNullOrBlank()) null else id
     }
 
-    fun saveLastDisplayedQuoteId(quoteId: String) {
+    override fun saveLastDisplayedQuoteId(quoteId: String) {
         prefs.edit().putString("pref_last_displayed_quote_id", quoteId).apply()
     }
 
     // --- Pending Intervention Persistence (60-second deadline) ---
-    fun getPendingIntervention(packageName: String): PendingIntervention? {
+    override fun getPendingIntervention(packageName: String): PendingIntervention? {
         val str = prefs.getString("pending_intervention_$packageName", null) ?: return null
         val parts = str.split(";")
         if (parts.size >= 6) {
@@ -440,17 +425,17 @@ class PreferencesManager(context: Context) : com.example.doomscroller.domain.Not
         return null
     }
 
-    fun savePendingIntervention(intervention: PendingIntervention) {
+    override fun savePendingIntervention(intervention: PendingIntervention) {
         val serialized = "${intervention.eventId};${intervention.packageName};${intervention.startTimeMillis};" +
                 "${intervention.deadlineMillis};${intervention.isAcknowledged};${intervention.isTimedOut}"
         prefs.edit().putString("pending_intervention_${intervention.packageName}", serialized).apply()
     }
 
-    fun clearPendingIntervention(packageName: String) {
+    override fun clearPendingIntervention(packageName: String) {
         prefs.edit().remove("pending_intervention_$packageName").apply()
     }
 
-    fun getAllPendingInterventions(): Map<String, PendingIntervention> {
+    override fun getAllPendingInterventions(): Map<String, PendingIntervention> {
         val map = mutableMapOf<String, PendingIntervention>()
         for ((key, value) in prefs.all) {
             if (key.startsWith("pending_intervention_") && value is String) {
@@ -467,7 +452,7 @@ class PreferencesManager(context: Context) : com.example.doomscroller.domain.Not
         val RESTRICTION_PRESETS = listOf(1, 5, 10, 15, 30, 60)
     }
 
-    fun getRestrictionDurationMinutes(): Int {
+    override fun getRestrictionDurationMinutes(): Int {
         val value = prefs.getInt("setting_restriction_duration_minutes", DEFAULT_RESTRICTION_DURATION_MINUTES)
         return if (value in 1..1440) value else DEFAULT_RESTRICTION_DURATION_MINUTES
     }

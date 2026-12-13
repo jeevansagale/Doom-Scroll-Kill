@@ -1,13 +1,17 @@
 package com.example.doomscroller.feature.discovery.ui
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.doomscroller.feature.discovery.data.DefaultContentRepository
 import com.example.doomscroller.feature.discovery.data.DiscoveryCache
 import com.example.doomscroller.feature.discovery.data.InstagramRepository
+import com.example.doomscroller.feature.discovery.data.PrefsDiscoverySavedStore
 import com.example.doomscroller.feature.discovery.data.YouTubeRepository
 import com.example.doomscroller.feature.discovery.domain.ContentItem
 import com.example.doomscroller.feature.discovery.domain.ContentPlatform
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,19 +43,19 @@ data class DiscoveryUiState(
 
 class DiscoveryViewModel(
     private val repository: DefaultContentRepository = createDefaultRepository(),
-    private val scopeOverride: kotlinx.coroutines.CoroutineScope? = null
+    private val scopeOverride: CoroutineScope? = null
 ) : ViewModel() {
 
-    private val currentScope: kotlinx.coroutines.CoroutineScope
+    private val currentScope: CoroutineScope
         get() = scopeOverride ?: viewModelScope
 
     private val _uiState = MutableStateFlow(DiscoveryUiState())
     val uiState: StateFlow<DiscoveryUiState> = _uiState.asStateFlow()
 
     private var searchJob: Job? = null
+    private var activeSearchJob: Job? = null
 
     init {
-        // Initial search on default topic
         performSearch(_uiState.value.query, _uiState.value.selectedPlatform)
         refreshSavedItems()
     }
@@ -59,8 +63,9 @@ class DiscoveryViewModel(
     fun onQueryChange(newQuery: String) {
         _uiState.update { it.copy(query = newQuery) }
         searchJob?.cancel()
+        activeSearchJob?.cancel()
         searchJob = currentScope.launch {
-            delay(500) // 500ms debounce
+            delay(500)
             performSearch(newQuery, _uiState.value.selectedPlatform)
         }
     }
@@ -92,12 +97,11 @@ class DiscoveryViewModel(
     }
 
     fun onToggleSave(item: ContentItem) {
-        repository.toggleSave(item)
+        val nowSaved = repository.toggleSave(item)
         refreshSavedItems()
-        // Update item in results
         _uiState.update { state ->
             val updatedResults = state.results.map {
-                if (it.id == item.id) it.copy(isSaved = !it.isSaved) else it
+                if (it.id == item.id) it.copy(isSaved = nowSaved) else it
             }
             state.copy(results = updatedResults)
         }
@@ -109,6 +113,9 @@ class DiscoveryViewModel(
     }
 
     fun performSearch(query: String, platform: ContentPlatform) {
+        searchJob?.cancel()
+        activeSearchJob?.cancel()
+
         if (query.isBlank()) {
             _uiState.update {
                 it.copy(
@@ -121,7 +128,7 @@ class DiscoveryViewModel(
             return
         }
 
-        currentScope.launch {
+        activeSearchJob = currentScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             val result = repository.searchContent(query, platform, maxResults = 10)
             result.onSuccess { searchResult ->
@@ -145,11 +152,23 @@ class DiscoveryViewModel(
     }
 
     companion object {
-        fun createDefaultRepository(): DefaultContentRepository {
-            val cache = DiscoveryCache()
+        fun createDefaultRepository(context: Context? = null): DefaultContentRepository {
+            val savedStore = if (context != null) {
+                PrefsDiscoverySavedStore(context.applicationContext)
+            } else {
+                com.example.doomscroller.feature.discovery.data.InMemoryDiscoverySavedStore()
+            }
+            val cache = DiscoveryCache(savedStore = savedStore)
             val yt = YouTubeRepository(discoveryCache = cache)
             val ig = InstagramRepository(discoveryCache = cache)
             return DefaultContentRepository(yt, ig, cache)
+        }
+
+        fun factory(context: Context): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                return DiscoveryViewModel(repository = createDefaultRepository(context.applicationContext)) as T
+            }
         }
     }
 }

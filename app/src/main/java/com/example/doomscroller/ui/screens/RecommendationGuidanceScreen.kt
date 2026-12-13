@@ -2,10 +2,11 @@ package com.example.doomscroller.ui.screens
 
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,18 +22,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.TabRowDefaults
-import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,19 +46,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.example.doomscroller.ui.theme.BauhausBlack
-import com.example.doomscroller.ui.theme.BauhausBlue
-import com.example.doomscroller.ui.theme.BauhausCanvas
-import com.example.doomscroller.ui.theme.BauhausMuted
-import com.example.doomscroller.ui.theme.BauhausRed
-import com.example.doomscroller.ui.theme.BauhausYellow
+import com.example.doomscroller.ui.components.ExpressiveBadgeTone
+import com.example.doomscroller.ui.components.ExpressiveButton
+import com.example.doomscroller.ui.components.ExpressiveButtonVariant
+import com.example.doomscroller.ui.components.ExpressiveCard
+import com.example.doomscroller.ui.components.ExpressiveCardVariant
+import com.example.doomscroller.ui.components.ExpressiveFilterChip
+import com.example.doomscroller.ui.components.ExpressiveIconButton
+import com.example.doomscroller.ui.components.ExpressiveStatusBadge
+import com.example.doomscroller.ui.components.ExpressiveText
+import com.example.doomscroller.ui.theme.PillShape
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RecommendationGuidanceScreen(
     onBackClick: () -> Unit,
@@ -62,19 +69,20 @@ fun RecommendationGuidanceScreen(
 ) {
     val context = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
-    val tabs = listOf("INSTAGRAM", "YOUTUBE")
 
-    val supportedInterests = listOf(
-        "Programming & Software Eng.",
-        "DSA & Interview Prep",
-        "AI & Machine Learning",
-        "Science & Mathematics",
-        "Technology & Engineering",
-        "Education & Self-Improvement",
-        "Gaming",
-        "Music & Arts",
-        "Productivity & Focus"
-    )
+    val supportedInterests = remember {
+        listOf(
+            "Programming & Software Eng.",
+            "DSA & Interview Prep",
+            "AI & Machine Learning",
+            "Science & Mathematics",
+            "Technology & Engineering",
+            "Education & Self-Improvement",
+            "Gaming",
+            "Music & Arts",
+            "Productivity & Focus"
+        )
+    }
 
     val selectedInterests = remember {
         mutableStateListOf(
@@ -84,307 +92,302 @@ fun RecommendationGuidanceScreen(
         )
     }
 
-    val scrollState = rememberScrollState()
+    RecommendationGuidanceContent(
+        selectedTab = selectedTab,
+        selectedInterests = selectedInterests,
+        supportedInterests = supportedInterests,
+        onTabSelect = { selectedTab = it },
+        onToggleInterest = { interest ->
+            if (selectedInterests.contains(interest)) {
+                selectedInterests.remove(interest)
+            } else {
+                selectedInterests.add(interest)
+            }
+        },
+        onOpenInstagramClick = {
+            try {
+                val intent = context.packageManager.getLaunchIntentForPackage("com.instagram.android")
+                if (intent != null) {
+                    context.startActivity(intent)
+                }
+            } catch (_: Exception) {
+                // Ignore if unavailable
+            }
+        },
+        onOpenYouTubeHistoryClick = {
+            try {
+                val intent = Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("https://myactivity.google.com/product/youtube")
+                )
+                context.startActivity(intent)
+            } catch (_: Exception) {
+                // Ignore if unavailable
+            }
+        },
+        onBackClick = onBackClick,
+        modifier = modifier
+    )
+}
 
-    Column(
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun RecommendationGuidanceContent(
+    selectedTab: Int,
+    selectedInterests: List<String>,
+    supportedInterests: List<String>,
+    onTabSelect: (Int) -> Unit,
+    onToggleInterest: (String) -> Unit,
+    onOpenInstagramClick: () -> Unit,
+    onOpenYouTubeHistoryClick: () -> Unit,
+    onBackClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tabs = listOf("Instagram", "YouTube")
+    val scrollState = rememberScrollState()
+    val effectsSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .background(BauhausCanvas)
+            .background(MaterialTheme.colorScheme.surface)
             .safeDrawingPadding()
-            .verticalScroll(scrollState)
-            .padding(20.dp)
+            .verticalScroll(scrollState),
+        contentAlignment = Alignment.TopCenter
     ) {
-        // Stark Header Banner
-        Row(
+        Column(
             modifier = Modifier
+                .widthIn(max = 720.dp)
                 .fillMaxWidth()
-                .background(BauhausBlack)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .padding(20.dp)
         ) {
-            Text(
-                text = "FEED RECOMMENDATION GUIDANCE",
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.Black,
-                    color = Color.White,
-                    letterSpacing = 1.2.sp
-                )
-            )
-            Box(
-                modifier = Modifier
-                    .size(12.dp)
-                    .background(BauhausYellow)
-            )
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // Honest Policy Transparency Disclaimer
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(BorderStroke(2.dp, BauhausBlack), RoundedCornerShape(0.dp)),
-            colors = CardDefaults.cardColors(containerColor = BauhausMuted),
-            shape = RoundedCornerShape(0.dp)
-        ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                Text(
-                    text = "POLICY & TRANSPARENCY NOTICE",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.Black,
-                        color = BauhausRed,
-                        letterSpacing = 1.sp
-                    )
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Doomscroll does not scrape, inject code, or claim direct control over third-party feeds. The procedures below utilize officially supported in-app settings to help you reset or train recommendation algorithms toward intentional topics.",
-                    style = MaterialTheme.typography.bodySmall.copy(color = BauhausBlack, lineHeight = 18.sp)
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        // Selectable Intentional Focus Areas
-        Text(
-            text = "YOUR INTENDED FOCUS TOPICS",
-            style = MaterialTheme.typography.labelLarge.copy(
-                fontWeight = FontWeight.Black,
-                color = BauhausBlack,
-                letterSpacing = 1.sp
-            )
-        )
-        Text(
-            text = "Select the subjects you want your digital feeds to prioritize:",
-            style = MaterialTheme.typography.bodySmall.copy(color = BauhausBlack)
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            supportedInterests.forEach { interest ->
-                val isSelected = selectedInterests.contains(interest)
-                Box(
-                    modifier = Modifier
-                        .heightIn(min = 40.dp)
-                        .border(
-                            BorderStroke(if (isSelected) 2.dp else 1.dp, BauhausBlack),
-                            RoundedCornerShape(0.dp)
-                        )
-                        .background(if (isSelected) BauhausYellow else BauhausCanvas)
-                        .clickable {
-                            if (isSelected) {
-                                selectedInterests.remove(interest)
-                            } else {
-                                selectedInterests.add(interest)
-                            }
-                        }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.Center
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Text(
-                        text = (if (isSelected) "✓ " else "+ ") + interest,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = if (isSelected) FontWeight.Black else FontWeight.Medium,
-                            color = BauhausBlack
-                        )
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        // Platform Tab Row
-        TabRow(
-            selectedTabIndex = selectedTab,
-            containerColor = BauhausCanvas,
-            contentColor = BauhausBlack,
-            indicator = { tabPositions ->
-                TabRowDefaults.SecondaryIndicator(
-                    modifier = Modifier.tabIndicatorOffset(tabPositions[selectedTab]),
-                    height = 4.dp,
-                    color = BauhausBlack
-                )
-            },
-            divider = {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(2.dp)
-                        .background(BauhausBlack)
-                )
-            }
-        ) {
-            tabs.forEachIndexed { index, title ->
-                Tab(
-                    selected = selectedTab == index,
-                    onClick = { selectedTab = index },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    text = {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = 1.sp
-                            )
+                    ExpressiveIconButton(onClick = onBackClick) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back"
                         )
                     }
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // Content based on selected platform
-        if (selectedTab == 0) {
-            // Instagram Official Controls
-            Column {
-                GuidanceStepCard(
-                    stepNumber = "01",
-                    title = "RESET EXPLORE & REELS ALGORITHM",
-                    instructions = "Instagram officially provides an algorithm reset tool:\n1. Open Instagram > Go to your Profile.\n2. Tap Menu (☰) > 'Settings and activity'.\n3. Under 'What you see', tap 'Suggested content'.\n4. Select 'Reset suggested content' and confirm.\nThis erases previously learned video consumption habits and resets recommendations to baseline.",
-                    accentColor = BauhausRed
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                GuidanceStepCard(
-                    stepNumber = "02",
-                    title = "SWITCH TO CHRONOLOGICAL 'FOLLOWING' FEED",
-                    instructions = "Avoid the infinite algorithmic Explore feed:\n1. On the Instagram Home tab, tap the top-left 'Instagram' logo.\n2. Tap 'Following' or 'Favorites'.\nThis loads a strict chronological feed containing only accounts you chose to follow, with zero algorithmic suggested posts.",
-                    accentColor = BauhausBlue
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                GuidanceStepCard(
-                    stepNumber = "03",
-                    title = "TRAIN FEED ON INTENTIONAL TOPICS",
-                    instructions = "Actively search and interact with your focus topics (${selectedInterests.take(2).joinToString(", ")}):\n1. Search for educational creators in your focus areas.\n2. When an irrelevant Reel appears, tap the three dots (⋯) > tap 'Not interested'.\n3. In 'Suggested content', set 'Sensitive content' to 'Less'.",
-                    accentColor = BauhausYellow
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Button(
-                    onClick = {
-                        try {
-                            val intent = context.packageManager.getLaunchIntentForPackage("com.instagram.android")
-                            if (intent != null) {
-                                context.startActivity(intent)
-                            }
-                        } catch (e: Exception) {
-                            // ignore
-                        }
-                    },
-                    shape = RoundedCornerShape(0.dp),
-                    border = BorderStroke(2.dp, BauhausBlack),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = BauhausBlack,
-                        contentColor = Color.White
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                ) {
+                    Spacer(modifier = Modifier.width(12.dp))
                     Text(
-                        text = "OPEN INSTAGRAM APP SETTINGS",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 1.sp
-                        )
+                        text = "Recommendation guidance",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
+                ExpressiveStatusBadge(
+                    text = "Official tools",
+                    tone = ExpressiveBadgeTone.Primary
+                )
             }
-        } else {
-            // YouTube Official Controls
-            Column {
-                GuidanceStepCard(
-                    stepNumber = "01",
-                    title = "PAUSE OR CLEAR WATCH HISTORY",
-                    instructions = "YouTube's recommendations are driven entirely by your Watch History:\n1. Open YouTube > Tap your profile icon > Settings.\n2. Tap 'Manage all history'.\n3. Tap 'Controls' > check 'Turn off' (pause watch history), or tap 'Delete' > 'Delete all time'.\nWhen Watch History is paused or empty, YouTube displays a clean search-first screen with zero recommended clickbait.",
-                    accentColor = BauhausRed
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            ExpressiveCard(
+                variant = ExpressiveCardVariant.Tonal,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                ExpressiveStatusBadge(
+                    text = "Policy & transparency notice",
+                    tone = ExpressiveBadgeTone.Secondary
                 )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                GuidanceStepCard(
-                    stepNumber = "02",
-                    title = "USE 'NOT INTERESTED' FEEDBACK",
-                    instructions = "To purge viral shorts and sensational content:\n1. On any unwanted video card or Short, tap the three dots (⋮).\n2. Tap 'Not interested' or 'Don't recommend channel'.\n3. Within 10-15 ratings, YouTube stops suggesting that entire topic cluster.",
-                    accentColor = BauhausBlue
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Doomscroller does not scrape, inject code, or claim direct control over third-party feeds. The procedures below use officially supported in-app settings to help you reset or guide recommendations toward intentional topics.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                GuidanceStepCard(
-                    stepNumber = "03",
-                    title = "RESTRICT BROWSE TO 'SUBSCRIPTIONS' TAB",
-                    instructions = "Never browse the default 'Home' tab:\n1. Keep only educational, high-signal channels subscribed.\n2. Always open the 'Subscriptions' tab directly when opening YouTube.\n3. Turn off Autoplay in Settings > Autoplay to prevent algorithmic auto-progression.",
-                    accentColor = BauhausYellow
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Button(
-                    onClick = {
-                        try {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://myactivity.google.com/product/youtube"))
-                            context.startActivity(intent)
-                        } catch (e: Exception) {
-                            // ignore
-                        }
-                    },
-                    shape = RoundedCornerShape(0.dp),
-                    border = BorderStroke(2.dp, BauhausBlack),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = BauhausBlack,
-                        contentColor = Color.White
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                ) {
-                    Text(
-                        text = "MANAGE YOUTUBE HISTORY CONTROLS",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 1.sp
-                        )
-                    )
-                }
             }
-        }
 
-        Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
-        // Return Button
-        Button(
-            onClick = onBackClick,
-            shape = RoundedCornerShape(0.dp),
-            border = BorderStroke(2.dp, BauhausBlack),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = BauhausCanvas,
-                contentColor = BauhausBlack
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-        ) {
             Text(
-                text = "RETURN TO DASHBOARD",
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp
-                )
+                text = "Your intended focus topics",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface
             )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Select the subjects you want your digital feeds to prioritize:",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                supportedInterests.forEach { interest ->
+                    val isSelected = selectedInterests.contains(interest)
+                    ExpressiveFilterChip(
+                        selected = isSelected,
+                        onClick = { onToggleInterest(interest) },
+                        label = interest,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = if (isSelected) Icons.Rounded.Check else Icons.Rounded.Add,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            SecondaryTabRow(
+                selectedTabIndex = selectedTab,
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.primary,
+                indicator = {
+                    TabRowDefaults.SecondaryIndicator(
+                        modifier = Modifier
+                            .tabIndicatorOffset(selectedTab)
+                            .clip(PillShape),
+                        height = 3.dp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                },
+                divider = {
+                    HorizontalDivider(
+                        thickness = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant
+                    )
+                }
+            ) {
+                tabs.forEachIndexed { index, title ->
+                    Tab(
+                        selected = selectedTab == index,
+                        onClick = { onTabSelect(index) },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        text = {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            AnimatedContent(
+                targetState = selectedTab,
+                transitionSpec = {
+                    fadeIn(animationSpec = effectsSpec) togetherWith fadeOut(animationSpec = effectsSpec)
+                },
+                label = "guidance_platform_tab"
+            ) { tab ->
+                if (tab == 0) {
+                    val focusSummary = selectedInterests.take(2).ifEmpty { listOf("your focus areas") }.joinToString(", ")
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        GuidanceStepCard(
+                            stepNumber = "01",
+                            title = "Reset Explore & Reels algorithm",
+                            instructions = "Instagram officially provides an algorithm reset tool:\n1. Open Instagram > Go to your Profile.\n2. Tap Menu (☰) > 'Settings and activity'.\n3. Under 'What you see', tap 'Suggested content'.\n4. Select 'Reset suggested content' and confirm.\nThis clears previously learned video habits and resets recommendations to baseline.",
+                            badgeContainer = MaterialTheme.colorScheme.primaryContainer,
+                            badgeContent = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+
+                        GuidanceStepCard(
+                            stepNumber = "02",
+                            title = "Switch to chronological 'Following' feed",
+                            instructions = "Avoid the infinite algorithmic Explore feed:\n1. On the Instagram Home tab, tap the top-left 'Instagram' logo.\n2. Tap 'Following' or 'Favorites'.\nThis loads a chronological feed containing only accounts you chose to follow.",
+                            badgeContainer = MaterialTheme.colorScheme.secondaryContainer,
+                            badgeContent = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+
+                        GuidanceStepCard(
+                            stepNumber = "03",
+                            title = "Train feed on intentional topics",
+                            instructions = "Actively search and interact with your focus topics ($focusSummary):\n1. Search for educational creators in your focus areas.\n2. When an irrelevant Reel appears, tap the three dots (⋯) > 'Not interested'.\n3. In 'Suggested content', set 'Sensitive content' to 'Less'.",
+                            badgeContainer = MaterialTheme.colorScheme.tertiaryContainer,
+                            badgeContent = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        ExpressiveButton(
+                            onClick = onOpenInstagramClick,
+                            variant = ExpressiveButtonVariant.Primary,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            ExpressiveText(text = "Open Instagram app settings")
+                        }
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        GuidanceStepCard(
+                            stepNumber = "01",
+                            title = "Pause or clear watch history",
+                            instructions = "YouTube's recommendations are driven by your Watch History:\n1. Open YouTube > Tap your profile icon > Settings.\n2. Tap 'Manage all history'.\n3. Tap 'Controls' > 'Turn off' to pause watch history, or tap 'Delete' > 'Delete all time'.\nWhen Watch History is paused or empty, YouTube shows a clean search-first view.",
+                            badgeContainer = MaterialTheme.colorScheme.primaryContainer,
+                            badgeContent = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+
+                        GuidanceStepCard(
+                            stepNumber = "02",
+                            title = "Use 'Not interested' feedback",
+                            instructions = "To reduce viral shorts and sensational content:\n1. On any unwanted video card or Short, tap the three dots (⋮).\n2. Tap 'Not interested' or 'Don't recommend channel'.\n3. Within 10–15 ratings, YouTube stops suggesting that topic cluster.",
+                            badgeContainer = MaterialTheme.colorScheme.secondaryContainer,
+                            badgeContent = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+
+                        GuidanceStepCard(
+                            stepNumber = "03",
+                            title = "Browse via the 'Subscriptions' tab",
+                            instructions = "Skip the default 'Home' feed:\n1. Keep only educational, high-signal channels subscribed.\n2. Open the 'Subscriptions' tab directly when opening YouTube.\n3. Turn off Autoplay in Settings > Autoplay to prevent algorithmic auto-progression.",
+                            badgeContainer = MaterialTheme.colorScheme.tertiaryContainer,
+                            badgeContent = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        ExpressiveButton(
+                            onClick = onOpenYouTubeHistoryClick,
+                            variant = ExpressiveButtonVariant.Primary,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            ExpressiveText(text = "Manage YouTube history controls")
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            ExpressiveButton(
+                onClick = onBackClick,
+                variant = ExpressiveButtonVariant.Outlined,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                ExpressiveText(text = "Return to dashboard")
+            }
         }
     }
 }
@@ -394,55 +397,44 @@ private fun GuidanceStepCard(
     stepNumber: String,
     title: String,
     instructions: String,
-    accentColor: Color
+    badgeContainer: Color,
+    badgeContent: Color
 ) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(BorderStroke(2.dp, BauhausBlack), RoundedCornerShape(0.dp)),
-        colors = CardDefaults.cardColors(containerColor = BauhausCanvas),
-        shape = RoundedCornerShape(0.dp)
+    ExpressiveCard(
+        variant = ExpressiveCardVariant.Standard,
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(badgeContainer),
+                contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .background(accentColor)
-                        .border(BorderStroke(1.5.dp, BauhausBlack), RoundedCornerShape(0.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = stepNumber,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Black,
-                            color = Color.White
-                        )
-                    )
-                }
-
                 Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontWeight = FontWeight.Black,
-                        color = BauhausBlack,
-                        letterSpacing = 0.5.sp
-                    )
+                    text = stepNumber,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = badgeContent
                 )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
             Text(
-                text = instructions,
-                style = MaterialTheme.typography.bodySmall.copy(
-                    color = BauhausBlack,
-                    lineHeight = 18.sp
-                )
+                text = title,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface
             )
         }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Text(
+            text = instructions,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }

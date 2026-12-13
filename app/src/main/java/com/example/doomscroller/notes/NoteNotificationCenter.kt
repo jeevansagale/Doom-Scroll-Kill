@@ -80,11 +80,21 @@ object NoteNotificationCenter {
             grouped = true,
             onlyAlertOnce = false
         )
-        return runCatching {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(appContext, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                return false
+            }
             manager.notify(tag, id, notification)
             refreshGroupSummary(appContext)
             true
-        }.getOrDefault(false)
+        } catch (_: SecurityException) {
+            false
+        } catch (_: Exception) {
+            false
+        }
     }
 
     @Synchronized
@@ -98,6 +108,8 @@ object NoteNotificationCenter {
     fun refreshGroupSummary(context: Context) {
         val appContext = context.applicationContext
         val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val compatManager = NotificationManagerCompat.from(appContext)
+        val repository = NotesRepository(appContext)
         val activeIds = manager.activeNotifications
             .mapNotNull { status ->
                 val tag = status.tag ?: return@mapNotNull null
@@ -106,28 +118,44 @@ object NoteNotificationCenter {
             .distinct()
 
         val notes = activeIds.mapNotNull { id ->
-            NotesRepository(appContext).getNote(id)?.takeUnless { it.isReviewed }
+            repository.getNote(id)?.takeUnless { it.isReviewed }
         }
         val liveIds = notes.map { it.id }.toSet()
         activeIds.filterNot { it in liveIds }.forEach { staleId ->
-            NotificationManagerCompat.from(appContext).cancel(noteTag(staleId), notificationId(staleId))
+            compatManager.cancel(noteTag(staleId), notificationId(staleId))
+        }
+        if (!canPost(appContext, compatManager)) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(appContext, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            manager.getNotificationChannel(CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE
+        ) {
+            return
         }
         if (!NoteNotificationGroupPolicy.shouldShowSummary(notes.size)) {
-            NotificationManagerCompat.from(appContext).cancel(GROUP_SUMMARY_TAG, GROUP_SUMMARY_ID)
+            compatManager.cancel(GROUP_SUMMARY_TAG, GROUP_SUMMARY_ID)
             notes.singleOrNull()?.let { remaining ->
                 val content = NoteNotificationContentBuilder.build(remaining)
                 val pending = openPendingIntent(appContext, remaining.id, notificationId(remaining.id))
                 val bitmap = if (remaining.hasAttachment) {
                     NoteAttachmentPreviewLoader(appContext).load(remaining)
                 } else null
-                NotificationManagerCompat.from(appContext).notify(
-                    noteTag(remaining.id),
-                    notificationId(remaining.id),
-                    buildChildNotification(
-                        appContext, remaining, content, pending, bitmap,
-                        grouped = false, onlyAlertOnce = true
+                try {
+                    compatManager.notify(
+                        noteTag(remaining.id),
+                        notificationId(remaining.id),
+                        buildChildNotification(
+                            appContext, remaining, content, pending, bitmap,
+                            grouped = false, onlyAlertOnce = true
+                        )
                     )
-                )
+                } catch (_: SecurityException) {
+                    // Permission revoked concurrently
+                }
             }
             return
         }
@@ -148,16 +176,20 @@ object NoteNotificationCenter {
             val preview = NoteNotificationContentBuilder.build(note)
             inbox.addLine("${note.title}: ${preview.collapsedText}")
             val childIntent = openPendingIntent(appContext, note.id, notificationId(note.id))
-            NotificationManagerCompat.from(appContext).notify(
-                noteTag(note.id),
-                notificationId(note.id),
-                buildChildNotification(
-                    appContext, note, preview, childIntent,
-                    if (note.hasAttachment) NoteAttachmentPreviewLoader(appContext).load(note) else null,
-                    grouped = true,
-                    onlyAlertOnce = true
+            try {
+                compatManager.notify(
+                    noteTag(note.id),
+                    notificationId(note.id),
+                    buildChildNotification(
+                        appContext, note, preview, childIntent,
+                        if (note.hasAttachment) NoteAttachmentPreviewLoader(appContext).load(note) else null,
+                        grouped = true,
+                        onlyAlertOnce = true
+                    )
                 )
-            )
+            } catch (_: SecurityException) {
+                // Permission revoked concurrently
+            }
         }
 
         val summary = privateBuilder(appContext)
@@ -170,7 +202,11 @@ object NoteNotificationCenter {
             .setContentIntent(summaryIntent)
             .setDeleteIntent(dismissSummaryPendingIntent(appContext))
             .build()
-        NotificationManagerCompat.from(appContext).notify(GROUP_SUMMARY_TAG, GROUP_SUMMARY_ID, summary)
+        try {
+            compatManager.notify(GROUP_SUMMARY_TAG, GROUP_SUMMARY_ID, summary)
+        } catch (_: SecurityException) {
+            // Permission revoked concurrently
+        }
     }
 
     private fun buildChildNotification(

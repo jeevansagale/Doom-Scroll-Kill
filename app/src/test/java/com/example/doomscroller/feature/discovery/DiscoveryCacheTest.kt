@@ -122,4 +122,30 @@ class DiscoveryCacheTest {
         assertEquals(1, cache.getSavedItems().size)
         assertEquals("item_2", cache.getSavedItems().first().id)
     }
+
+    @Test
+    fun testCacheHitRefreshesSavedStateAndPersistsAcrossCacheInstances() {
+        val sharedStore = com.example.doomscroller.feature.discovery.data.InMemoryDiscoverySavedStore()
+        val cache1 = DiscoveryCache(savedStore = sharedStore)
+        val item = ContentItem(
+            id = "yt_persisted",
+            platform = ContentPlatform.YOUTUBE,
+            title = "Persistent Bookmark",
+            creator = "MIT",
+            url = "https://youtube.com/watch?v=1",
+            isSaved = false
+        )
+        cache1.put("Algorithms", ContentPlatform.YOUTUBE, SearchResult(items = listOf(item)))
+        cache1.toggleSave(item)
+
+        // Cache hit on cache1 must reflect isSaved = true even though cached entry originally had isSaved = false
+        val hit1 = cache1.get("algorithms", ContentPlatform.YOUTUBE)
+        assertNotNull(hit1)
+        assertTrue(hit1!!.items.first().isSaved)
+
+        // Recreating DiscoveryCache with the same store preserves saved bookmarks
+        val cache2 = DiscoveryCache(savedStore = sharedStore)
+        assertTrue(cache2.isSaved("yt_persisted"))
+        assertEquals(1, cache2.getSavedItems().size)
+    }
 }

@@ -1,71 +1,93 @@
 package com.example.doomscroller.ui.theme
 
+import android.os.Build
+import androidx.compose.foundation.ComposeFoundationFlags
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalContext
 
-// Authentic Bauhaus Palette
-private val BauhausColorScheme = lightColorScheme(
-    primary = BauhausBlue,
-    onPrimary = Color.White,
-    primaryContainer = BauhausMuted,
-    onPrimaryContainer = BauhausBlack,
-    secondary = BauhausRed,
-    onSecondary = Color.White,
-    secondaryContainer = BauhausMuted,
-    onSecondaryContainer = BauhausBlack,
-    tertiary = BauhausYellow,
-    onTertiary = BauhausBlack,
-    background = BauhausCanvas,
-    onBackground = BauhausBlack,
-    surface = BauhausCanvas,
-    onSurface = BauhausBlack,
-    surfaceVariant = BauhausMuted,
-    onSurfaceVariant = BauhausBlack,
-    error = BauhausRed,
-    onError = Color.White,
-    errorContainer = BauhausRed.copy(alpha = 0.15f),
-    onErrorContainer = BauhausRed,
-    outline = BauhausBlack
+@Immutable
+data class DoomscrollerTokens(
+    val colorScheme: ColorScheme = ExpressiveLightColorScheme,
+    val typography: Typography = ExpressiveTypography,
+    val shapes: Shapes = ExpressiveShapes,
+    val motionScheme: MotionScheme = DoomscrollerMotion.expressiveness,
+    val semanticColors: DoomscrollerSemanticColors = LightDoomscrollerSemanticColors
 )
 
-private val BauhausDarkColorScheme = darkColorScheme(
-    primary = BauhausYellow,
-    onPrimary = BauhausBlack,
-    primaryContainer = Color(0xFF262626),
-    onPrimaryContainer = Color.White,
-    secondary = BauhausRed,
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFF262626),
-    onSecondaryContainer = Color.White,
-    tertiary = BauhausBlue,
-    onTertiary = Color.White,
-    background = Color(0xFF141414),
-    onBackground = BauhausCanvas,
-    surface = Color(0xFF1C1C1C),
-    onSurface = BauhausCanvas,
-    surfaceVariant = Color(0xFF282828),
-    onSurfaceVariant = BauhausCanvas,
-    error = BauhausRed,
-    onError = Color.White,
-    errorContainer = BauhausRed.copy(alpha = 0.25f),
-    onErrorContainer = Color.White,
-    outline = BauhausCanvas
-)
+val LocalDoomscrollerTokens = staticCompositionLocalOf { DoomscrollerTokens() }
+
+@Immutable
+class DoomscrollerTheme private constructor() {
+    companion object {
+        val styles: DoomscrollerStyles = DoomscrollerStyles
+
+        val colors: ColorScheme
+            @Composable @ReadOnlyComposable
+            get() = LocalDoomscrollerTokens.current.colorScheme
+
+        val semanticColors: DoomscrollerSemanticColors
+            @Composable @ReadOnlyComposable
+            get() = LocalDoomscrollerTokens.current.semanticColors
+
+        val typography: Typography
+            @Composable @ReadOnlyComposable
+            get() = LocalDoomscrollerTokens.current.typography
+
+        val shapes: Shapes
+            @Composable @ReadOnlyComposable
+            get() = LocalDoomscrollerTokens.current.shapes
+    }
+}
 
 @Composable
 fun DoomscrollerTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    dynamicColor: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = if (darkTheme) BauhausDarkColorScheme else BauhausColorScheme
+    ComposeFoundationFlags.isInheritedTextStyleEnabled = true
 
-    MaterialTheme(
+    val context = LocalContext.current
+    val colorScheme = when {
+        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        }
+        darkTheme -> ExpressiveDarkColorScheme
+        else -> ExpressiveLightColorScheme
+    }
+    val semanticColors = if (darkTheme) {
+        DarkDoomscrollerSemanticColors
+    } else {
+        LightDoomscrollerSemanticColors
+    }
+
+    val tokens = DoomscrollerTokens(
         colorScheme = colorScheme,
-        typography = Typography,
-        content = content
+        typography = ExpressiveTypography,
+        shapes = ExpressiveShapes,
+        motionScheme = DoomscrollerMotion.expressiveness,
+        semanticColors = semanticColors
     )
+
+    CompositionLocalProvider(LocalDoomscrollerTokens provides tokens) {
+        MaterialExpressiveTheme(
+            colorScheme = colorScheme,
+            motionScheme = DoomscrollerMotion.expressiveness,
+            shapes = ExpressiveShapes,
+            typography = ExpressiveTypography,
+            content = content
+        )
+    }
 }

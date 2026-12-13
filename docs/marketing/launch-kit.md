@@ -100,8 +100,8 @@ Create the following screenshots using real app builds only. Do not publish mock
 
 ### Visual direction
 
-- Use the existing Bauhaus system: warm cream, black, red, blue, and yellow.
-- Keep typography bold and editorial, with square corners and clear borders.
+- Use the Material 3 Expressive visual system: dynamic wallpaper-derived or calm indigo/amber tonal palettes, light and dark surface hierarchy, rounded geometry, and responsive motion.
+- Keep typography clean, calm, and high-contrast, with tonal containers and subtle dividers rather than harsh borders.
 - Show genuine device screenshots and real note examples.
 - Avoid fake ratings, fabricated user counts, fake testimonials, green eco motifs, and stock productivity imagery.
 - Blur or replace personal note contents in public screenshots with synthetic examples.

@@ -15,7 +15,7 @@ import java.util.UUID
 
 class NotesRepository(context: Context) {
     private val appContext = context.applicationContext
-    private val database = NotesDatabase(appContext)
+    private val database = NotesDatabase.getInstance(appContext)
 
     fun getAllNotes(): List<FocusNote> {
         val notes = mutableListOf<FocusNote>()
@@ -168,8 +168,9 @@ class NotesRepository(context: Context) {
 
     fun openAttachment(note: FocusNote): Boolean {
         val path = note.attachmentPath ?: return false
-        val file = File(path)
-        if (!file.exists()) return false
+        val notesDirectory = File(appContext.filesDir, "notes").canonicalFile
+        val file = runCatching { File(path).canonicalFile }.getOrNull() ?: return false
+        if (file.parentFile != notesDirectory || !file.exists()) return false
 
         return try {
             val uri = FileProvider.getUriForFile(

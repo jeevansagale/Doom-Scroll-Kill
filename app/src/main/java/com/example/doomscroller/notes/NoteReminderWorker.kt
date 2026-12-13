@@ -22,7 +22,7 @@ class NoteReminderWorker(
         if (note.isReviewed) return Result.success()
 
         if (!NotificationManagerCompat.from(applicationContext).areNotificationsEnabled()) {
-            return Result.retry()
+            return if (runAttemptCount >= MAX_RETRY_ATTEMPTS) Result.failure() else Result.retry()
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(
@@ -30,18 +30,19 @@ class NoteReminderWorker(
                 Manifest.permission.POST_NOTIFICATIONS
             ) != PackageManager.PERMISSION_GRANTED
         ) {
-            return Result.retry()
+            return if (runAttemptCount >= MAX_RETRY_ATTEMPTS) Result.failure() else Result.retry()
         }
 
         return if (NoteNotificationCenter.show(applicationContext, note)) {
             Result.success()
         } else {
-            // Respect a disabled channel / permission instead of falsely counting delivery.
-            Result.retry()
+            // Respect a disabled channel / permission without infinite unbounded retries.
+            if (runAttemptCount >= MAX_RETRY_ATTEMPTS) Result.failure() else Result.retry()
         }
     }
 
     companion object {
+        const val MAX_RETRY_ATTEMPTS = 5
         const val KEY_NOTE_ID = "note_id"
         const val EXTRA_NOTE_ID = "note_id"
         const val ACTION_OPEN_NOTES = "com.example.doomscroller.ACTION_OPEN_NOTES"

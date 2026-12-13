@@ -4,12 +4,17 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
-internal class NotesDatabase(context: Context) : SQLiteOpenHelper(
+internal class NotesDatabase private constructor(context: Context) : SQLiteOpenHelper(
     context.applicationContext,
     DATABASE_NAME,
     null,
     DATABASE_VERSION
 ) {
+    override fun onConfigure(db: SQLiteDatabase) {
+        super.onConfigure(db)
+        db.enableWriteAheadLogging()
+    }
+
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """
@@ -38,5 +43,14 @@ internal class NotesDatabase(context: Context) : SQLiteOpenHelper(
     companion object {
         private const val DATABASE_NAME = "doomscroller_notes.db"
         private const val DATABASE_VERSION = 2
+
+        @Volatile
+        private var INSTANCE: NotesDatabase? = null
+
+        fun getInstance(context: Context): NotesDatabase {
+            return INSTANCE ?: synchronized(this) {
+                INSTANCE ?: NotesDatabase(context.applicationContext).also { INSTANCE = it }
+            }
+        }
     }
 }

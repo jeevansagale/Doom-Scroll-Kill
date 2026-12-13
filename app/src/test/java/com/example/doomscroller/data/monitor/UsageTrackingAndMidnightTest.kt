@@ -311,6 +311,76 @@ class UsageTrackingAndMidnightTest {
     // =========================================================================
 
     @Test
+    fun `consecutive ACTIVITY_RESUMED events for the same package do not drop accrued usage`() {
+        val midnight = 10000000L
+        val now = midnight + 3600000L
+
+        val events = listOf(
+            RawUsageEvent("com.instagram.android", midnight + 10 * 60_000L, RawUsageEvent.ACTIVITY_RESUMED),
+            RawUsageEvent("com.instagram.android", midnight + 15 * 60_000L, RawUsageEvent.ACTIVITY_RESUMED),
+            RawUsageEvent("com.instagram.android", midnight + 22 * 60_000L, RawUsageEvent.ACTIVITY_PAUSED)
+        )
+
+        val usageMap = UsageCalculator.computeUsageFromEvents(
+            events = events,
+            startOfDayMillis = midnight,
+            nowMillis = now,
+            selfPackageName = selfPackage
+        )
+
+        assertEquals(12 * 60_000L, usageMap["com.instagram.android"])
+    }
+
+    @Test
+    fun `UsageRepository fallback only runs when rawEvents is empty and filters prior-day buckets`() {
+        val zone = ZoneId.of("UTC")
+        val today = LocalDate.of(2026, 10, 19)
+        val startOfDay = UsageCalculator.getLocalDayStartMillis(today, zone)
+        val now = startOfDay + 3600_000L
+
+        // Case 1: Only Doomscroller was opened today -> rawEvents is non-empty, external usage is 0.
+        // Fallback stats must NOT run and leak prior-day external usage!
+        val selfOnlyEvents = listOf(
+            RawUsageEvent(selfPackage, startOfDay + 60_000L, RawUsageEvent.ACTIVITY_RESUMED),
+            RawUsageEvent(selfPackage, startOfDay + 120_000L, RawUsageEvent.ACTIVITY_PAUSED)
+        )
+        val staleFallback = listOf(
+            DailyUsageStatEntry("com.instagram.android", 45 * 60_000L, startOfDay + 10_000L)
+        )
+        val selfOnlySnapshot = UsageRepository.buildSnapshotFromInputs(
+            rawEvents = selfOnlyEvents,
+            latestForeground = null,
+            dailyStatsFallback = staleFallback,
+            today = today,
+            startOfDay = startOfDay,
+            now = now,
+            selfPackageName = selfPackage
+        )
+        assertTrue(selfOnlySnapshot.usageMap.isEmpty())
+        assertEquals(0L, selfOnlySnapshot.totalExternalUsageMillis)
+        assertTrue((selfOnlySnapshot.state as UsageDataState.Success).isEventsBased)
+
+        // Case 2: rawEvents is genuinely empty -> fallback runs, excludes prior-day stats and selfPackage
+        val fallbackSnapshot = UsageRepository.buildSnapshotFromInputs(
+            rawEvents = emptyList(),
+            latestForeground = null,
+            dailyStatsFallback = listOf(
+                DailyUsageStatEntry("com.old.app", 30 * 60_000L, startOfDay - 1_000L), // yesterday!
+                DailyUsageStatEntry(selfPackage, 10 * 60_000L, startOfDay + 5_000L), // self!
+                DailyUsageStatEntry("com.google.android.youtube", 20 * 60_000L, startOfDay + 10_000L)
+            ),
+            today = today,
+            startOfDay = startOfDay,
+            now = now,
+            selfPackageName = selfPackage
+        )
+        assertEquals(1, fallbackSnapshot.usageMap.size)
+        assertEquals(20 * 60_000L, fallbackSnapshot.usageMap["com.google.android.youtube"])
+        assertEquals(20 * 60_000L, fallbackSnapshot.totalExternalUsageMillis)
+        assertFalse((fallbackSnapshot.state as UsageDataState.Success).isEventsBased)
+    }
+
+    @Test
     fun `usage access denial produces clear unavailable state and never verified zero`() {
         val unavailSnapshot = UsageSnapshot(
             usageMap = emptyMap(),

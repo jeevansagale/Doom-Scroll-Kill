@@ -1,19 +1,20 @@
 package com.example.doomscroller.ui.screens
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.ui.res.painterResource
-import com.example.doomscroller.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,44 +25,61 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.compose.foundation.style.Style
+import androidx.compose.foundation.style.contentPadding
+import com.example.doomscroller.R
 import com.example.doomscroller.data.AppRule
+import com.example.doomscroller.data.PenaltyInfo
+import com.example.doomscroller.data.monitor.UsageDataState
+import com.example.doomscroller.domain.quotes.MotivationalQuote
 import com.example.doomscroller.ui.AppViewModel
-import com.example.doomscroller.ui.theme.BauhausBlack
-import com.example.doomscroller.ui.theme.BauhausBlue
-import com.example.doomscroller.ui.theme.BauhausCanvas
-import com.example.doomscroller.ui.theme.BauhausMuted
-import com.example.doomscroller.ui.theme.BauhausRed
-import com.example.doomscroller.ui.theme.BauhausYellow
+import com.example.doomscroller.ui.components.ExpressiveBadgeTone
+import com.example.doomscroller.ui.components.ExpressiveButton
+import com.example.doomscroller.ui.components.ExpressiveButtonVariant
+import com.example.doomscroller.ui.components.ExpressiveCard
+import com.example.doomscroller.ui.components.ExpressiveCardVariant
+import com.example.doomscroller.ui.components.ExpressiveIconButton
+import com.example.doomscroller.ui.components.ExpressiveProgressBar
+import com.example.doomscroller.ui.components.ExpressiveStatusBadge
+import com.example.doomscroller.ui.components.ExpressiveText
+import com.example.doomscroller.ui.theme.colors
+import com.example.doomscroller.ui.theme.typography
+import kotlinx.coroutines.delay
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
     viewModel: AppViewModel,
@@ -71,6 +89,7 @@ fun DashboardScreen(
     onRecommendationGuidanceClick: () -> Unit = {},
     onDiscoveryClick: () -> Unit = {},
     onNotesClick: () -> Unit = {},
+    onPermissionsClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val rules by viewModel.rules.collectAsState()
@@ -82,83 +101,141 @@ fun DashboardScreen(
     val sessionQuote by viewModel.sessionQuote.collectAsState()
     val installedApps by viewModel.installedApps.collectAsState()
     val activePenalty by viewModel.activePenalty.collectAsState()
-    
+
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            viewModel.checkPermissions() // Also refreshes usage
+            viewModel.checkPermissions()
         }
     }
-    
+
+    val appNamesByPackage = remember(installedApps) { installedApps.associate { it.packageName to it.name } }
+    var currentTime by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(activePenalty) {
+        currentTime = System.currentTimeMillis()
+        while (activePenalty != null && !activePenalty!!.isExpired(currentTime)) {
+            delay(1000L)
+            currentTime = System.currentTimeMillis()
+        }
+    }
+
+    DashboardContent(
+        rules = rules,
+        hasUsageAccess = hasUsageAccess,
+        hasNotificationPermission = hasNotificationPermission,
+        todayUsage = todayUsage,
+        totalExternalUsageMillis = totalExternalUsageMillis,
+        usageDataState = usageDataState,
+        sessionQuote = sessionQuote,
+        appNamesByPackage = appNamesByPackage,
+        activePenalty = activePenalty,
+        currentTimeMillis = currentTime,
+        onAddAppClick = onAddAppClick,
+        onAppClick = onAppClick,
+        onSettingsClick = onSettingsClick,
+        onRecommendationGuidanceClick = onRecommendationGuidanceClick,
+        onDiscoveryClick = onDiscoveryClick,
+        onNotesClick = onNotesClick,
+        onPermissionsClick = onPermissionsClick,
+        modifier = modifier
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DashboardContent(
+    rules: List<AppRule>,
+    hasUsageAccess: Boolean,
+    hasNotificationPermission: Boolean,
+    todayUsage: Map<String, Long>,
+    totalExternalUsageMillis: Long,
+    usageDataState: UsageDataState,
+    sessionQuote: MotivationalQuote,
+    appNamesByPackage: Map<String, String>,
+    activePenalty: PenaltyInfo?,
+    currentTimeMillis: Long,
+    onAddAppClick: () -> Unit,
+    onAppClick: (String) -> Unit,
+    onSettingsClick: () -> Unit,
+    onRecommendationGuidanceClick: () -> Unit = {},
+    onDiscoveryClick: () -> Unit = {},
+    onNotesClick: () -> Unit = {},
+    onPermissionsClick: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
     val monitoredUsedMillis = rules.sumOf { rule -> todayUsage[rule.packageName] ?: 0L }
     val monitoredUsedMinutes = (monitoredUsedMillis / 1000 / 60).toInt()
     val totalExternalMinutes = (totalExternalUsageMillis / 1000 / 60).toInt()
-    val appNamesByPackage = remember(installedApps) { installedApps.associate { it.packageName to it.name } }
+    val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
+    val effectsSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val showPenaltyBanner = activePenalty != null && !activePenalty.isExpired(currentTimeMillis)
+    val showPermissionBanner = !hasUsageAccess || !hasNotificationPermission
+    var lastDisplayedPenalty by remember { mutableStateOf(activePenalty) }
+    if (activePenalty != null && !activePenalty.isExpired(currentTimeMillis)) {
+        lastDisplayedPenalty = activePenalty
+    }
 
     Scaffold(
-        modifier = modifier,
-        containerColor = BauhausCanvas,
+        modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
             Column {
                 TopAppBar(
+                    scrollBehavior = scrollBehavior,
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = BauhausCanvas,
-                        titleContentColor = BauhausBlack
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        titleContentColor = MaterialTheme.colorScheme.onSurface
                     ),
                     title = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Image(
                                 painter = painterResource(id = R.drawable.app_logo),
-                                contentDescription = "DoomScroller Logo",
+                                contentDescription = "Doomscroller logo",
                                 modifier = Modifier
-                                    .size(24.dp)
-                                    .border(BorderStroke(1.5.dp, BauhausBlack), RoundedCornerShape(0.dp))
+                                    .size(28.dp)
+                                    .clip(MaterialTheme.shapes.small)
                             )
                             Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = "DOOMSCROLLER",
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontWeight = FontWeight.Black,
-                                    letterSpacing = 1.5.sp
-                                )
+                            ExpressiveText(
+                                text = "Doomscroller",
+                                style = Style {
+                                    textStyle(typography.titleLarge)
+                                    contentColor(colors.onSurface)
+                                }
                             )
                         }
                     },
                     actions = {
-                        Button(
+                        ExpressiveIconButton(
                             onClick = onSettingsClick,
-                            shape = RoundedCornerShape(0.dp),
-                            border = BorderStroke(2.dp, BauhausBlack),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = BauhausCanvas,
-                                contentColor = BauhausBlack
-                            ),
                             modifier = Modifier.padding(end = 8.dp)
                         ) {
-                            Text(
-                                text = "SETTINGS",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = "Settings"
                             )
                         }
                     }
                 )
-                HorizontalDivider(thickness = 2.dp, color = BauhausBlack)
+                HorizontalDivider(
+                    thickness = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant
+                )
             }
         },
         floatingActionButton = {
-            Button(
+            ExpressiveButton(
                 onClick = onAddAppClick,
-                shape = RoundedCornerShape(0.dp),
-                border = BorderStroke(2.dp, BauhausBlack),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = BauhausRed,
-                    contentColor = Color.White
-                )
+                variant = ExpressiveButtonVariant.Primary
             ) {
-                Text(
-                    text = "+ ADD TARGET",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black)
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
                 )
+                Spacer(modifier = Modifier.width(8.dp))
+                ExpressiveText(text = "Add app")
             }
         }
     ) { innerPadding ->
@@ -172,324 +249,321 @@ fun DashboardScreen(
                 .consumeWindowInsets(innerPadding)
                 .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
-            // Bauhaus Hero Metric Panel (Full width)
+            // Hero Screen-Time Metric Panel
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(BorderStroke(2.5.dp, BauhausBlack), RoundedCornerShape(0.dp)),
-                    colors = CardDefaults.cardColors(containerColor = BauhausMuted),
-                    shape = RoundedCornerShape(0.dp)
+                ExpressiveCard(
+                    variant = ExpressiveCardVariant.Hero,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = Style {
+                        contentPadding(20.dp)
+                    }
                 ) {
-                    Column {
-                        // Geometric Header Bar
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(BauhausBlack)
-                                .padding(horizontal = 16.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "DEVICE SCREEN TIME (TODAY)",
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    color = BauhausYellow,
-                                    fontWeight = FontWeight.Black
-                                )
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .background(BauhausYellow, CircleShape)
-                            )
-                        }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ExpressiveText(
+                            text = "Device screen time",
+                            style = Style {
+                                textStyle(typography.labelLarge)
+                                contentColor(colors.onPrimaryContainer)
+                            }
+                        )
+                        ExpressiveStatusBadge(
+                            text = "Today",
+                            tone = ExpressiveBadgeTone.Secondary
+                        )
+                    }
 
-                        // Numeric Content
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(20.dp),
-                            verticalAlignment = Alignment.Bottom,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column {
-                                when (usageDataState) {
-                                    is com.example.doomscroller.data.monitor.UsageDataState.PermissionRequired -> {
-                                        Text(
-                                            text = "--",
-                                            style = MaterialTheme.typography.displayLarge.copy(
-                                                fontWeight = FontWeight.Black,
-                                                color = BauhausRed
-                                            )
-                                        )
-                                        Text(
-                                            text = "USAGE ACCESS PERMISSION REQUIRED",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                color = BauhausRed,
-                                                fontWeight = FontWeight.Black
-                                            )
-                                        )
-                                    }
-                                    is com.example.doomscroller.data.monitor.UsageDataState.QueryFailed -> {
-                                        Text(
-                                            text = "UNAVAILABLE",
-                                            style = MaterialTheme.typography.displayMedium.copy(
-                                                fontWeight = FontWeight.Black,
-                                                color = BauhausBlack
-                                            )
-                                        )
-                                        Text(
-                                            text = "USAGE DATA INACCESSIBLE",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                color = BauhausBlack.copy(alpha = 0.7f),
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        )
-                                    }
-                                    is com.example.doomscroller.data.monitor.UsageDataState.Success -> {
-                                        Text(
-                                            text = "${totalExternalMinutes / 60}H ${totalExternalMinutes % 60}M",
-                                            style = MaterialTheme.typography.displayLarge.copy(
-                                                fontWeight = FontWeight.Black,
-                                                color = BauhausBlack
-                                            )
-                                        )
-                                        val subtitle = if (monitoredUsedMinutes > 0) {
-                                            "EXTERNAL DEVICE APPS • ${monitoredUsedMinutes}M IN ${rules.size} MONITORED TARGETS"
-                                        } else {
-                                            "EXTERNAL DEVICE USAGE • EXCLUDES DOOMSCROLLER"
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    AnimatedContent(
+                        targetState = usageDataState,
+                        transitionSpec = { fadeIn(effectsSpec) togetherWith fadeOut(effectsSpec) },
+                        label = "usage_hero_state"
+                    ) { state ->
+                        Column {
+                            when (state) {
+                                is UsageDataState.PermissionRequired -> {
+                                    ExpressiveText(
+                                        text = "--",
+                                        style = Style {
+                                            textStyle(typography.displayLarge)
+                                            contentColor(colors.onPrimaryContainer)
                                         }
-                                        Text(
-                                            text = subtitle,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                color = BauhausBlack.copy(alpha = 0.7f),
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        )
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    ExpressiveStatusBadge(
+                                        text = "Usage access required",
+                                        tone = ExpressiveBadgeTone.Error
+                                    )
+                                }
+                                is UsageDataState.QueryFailed -> {
+                                    ExpressiveText(
+                                        text = "Unavailable",
+                                        style = Style {
+                                            textStyle(typography.displayMedium)
+                                            contentColor(colors.onPrimaryContainer)
+                                        }
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    ExpressiveText(
+                                        text = "Usage data is currently inaccessible",
+                                        style = Style {
+                                            textStyle(typography.bodySmall)
+                                            contentColor(colors.onPrimaryContainer.copy(alpha = 0.8f))
+                                        }
+                                    )
+                                }
+                                is UsageDataState.Success -> {
+                                    ExpressiveText(
+                                        text = "${totalExternalMinutes / 60}h ${totalExternalMinutes % 60}m",
+                                        style = Style {
+                                            textStyle(typography.displayLarge)
+                                            contentColor(colors.onPrimaryContainer)
+                                        }
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    val subtitle = if (monitoredUsedMinutes > 0) {
+                                        "External apps · ${monitoredUsedMinutes}m across ${rules.size} monitored apps"
+                                    } else {
+                                        "External device usage · excludes Doomscroller"
                                     }
+                                    ExpressiveText(
+                                        text = subtitle,
+                                        style = Style {
+                                            textStyle(typography.bodySmall)
+                                            contentColor(colors.onPrimaryContainer.copy(alpha = 0.8f))
+                                        }
+                                    )
                                 }
                             }
-                            Box(
-                                modifier = Modifier
-                                    .size(24.dp)
-                                    .background(BauhausBlue)
-                            )
                         }
                     }
                 }
             }
 
-            // Bauhaus Mindful Quote of the Session (Full width)
+            // Mindful Quote of the Session
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(BorderStroke(2.dp, BauhausBlack), RoundedCornerShape(0.dp)),
-                    colors = CardDefaults.cardColors(containerColor = BauhausCanvas),
-                    shape = RoundedCornerShape(0.dp)
+                ExpressiveCard(
+                    variant = ExpressiveCardVariant.Tonal,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        ExpressiveText(
+                            text = "Mindfulness & intention",
+                            style = Style {
+                                textStyle(typography.labelLarge)
+                                contentColor(colors.onSurfaceVariant)
+                            }
+                        )
+                        ExpressiveStatusBadge(
+                            text = sessionQuote.category.displayName,
+                            tone = ExpressiveBadgeTone.Tertiary
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    ExpressiveText(
+                        text = "“${sessionQuote.text}”",
+                        style = Style {
+                            textStyle(typography.bodyLarge)
+                            contentColor(colors.onSurface)
+                        }
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    ExpressiveText(
+                        text = "— ${sessionQuote.author}",
+                        style = Style {
+                            textStyle(typography.labelMedium)
+                            contentColor(colors.onSurfaceVariant)
+                        }
+                    )
+                }
+            }
+
+            // Active Penalty Alert Banner
+            item(key = "penalty_banner", span = { GridItemSpan(maxLineSpan) }) {
+                AnimatedVisibility(
+                    visible = showPenaltyBanner,
+                    enter = fadeIn(effectsSpec) + expandVertically(),
+                    exit = fadeOut(effectsSpec) + shrinkVertically()
+                ) {
+                    val penalty = lastDisplayedPenalty
+                    if (penalty != null) {
+                        val penalizedName = appNamesByPackage[penalty.packageName] ?: penalty.packageName
+                        val remainingSec = (penalty.remainingMillis(currentTimeMillis) / 1000).coerceAtLeast(0)
+                        ExpressiveCard(
+                            variant = ExpressiveCardVariant.Alert,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(
                                     modifier = Modifier
-                                        .size(8.dp)
-                                        .background(BauhausRed)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "MINDFULNESS & INTENTION",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Black,
-                                        color = BauhausBlack,
-                                        letterSpacing = 1.sp
+                                        .size(40.dp)
+                                        .clip(MaterialTheme.shapes.medium)
+                                        .background(MaterialTheme.colorScheme.error.copy(alpha = 0.14f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Timer,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onErrorContainer
                                     )
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .background(BauhausBlack)
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            ) {
-                                Text(
-                                    text = sessionQuote.category.displayName.uppercase(),
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Bold
+                                }
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    ExpressiveText(
+                                        text = "Active cooldown",
+                                        style = Style {
+                                            textStyle(typography.titleMedium)
+                                            contentColor(colors.onErrorContainer)
+                                        }
                                     )
-                                )
+                                    ExpressiveText(
+                                        text = "$penalizedName: ${remainingSec / 60}m ${remainingSec % 60}s remaining",
+                                        style = Style {
+                                            textStyle(typography.bodyMedium)
+                                            contentColor(colors.onErrorContainer)
+                                        }
+                                    )
+                                }
                             }
                         }
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = "“${sessionQuote.text}”",
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = BauhausBlack,
-                                lineHeight = 20.sp
-                            )
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "— ${sessionQuote.author.uppercase()}",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = BauhausBlack.copy(alpha = 0.7f),
-                                fontWeight = FontWeight.Bold
-                            )
-                        )
                     }
                 }
             }
 
-            // Active Penalty Alert Banner (Full width)
-            if (activePenalty != null && !activePenalty!!.isExpired) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(BorderStroke(2.dp, BauhausBlack), RoundedCornerShape(0.dp)),
-                        colors = CardDefaults.cardColors(containerColor = BauhausRed),
-                        shape = RoundedCornerShape(0.dp)
+            // Permissions Alert Banner
+            item(key = "permission_banner", span = { GridItemSpan(maxLineSpan) }) {
+                AnimatedVisibility(
+                    visible = showPermissionBanner,
+                    enter = fadeIn(effectsSpec) + expandVertically(),
+                    exit = fadeOut(effectsSpec) + shrinkVertically()
+                ) {
+                    ExpressiveCard(
+                        variant = ExpressiveCardVariant.Alert,
+                        onClick = onPermissionsClick,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
-                            modifier = Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(24.dp)
-                                    .background(BauhausYellow),
+                                    .size(40.dp)
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .background(MaterialTheme.colorScheme.error.copy(alpha = 0.14f)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    text = "!",
-                                    color = BauhausBlack,
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black)
+                                Icon(
+                                    imageVector = Icons.Rounded.WarningAmber,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onErrorContainer
                                 )
                             }
-                            Spacer(modifier = Modifier.width(16.dp))
-                            Column {
-                                Text(
-                                    text = "ACTIVE ENFORCEMENT COOLDOWN",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Black
-                                    )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                ExpressiveText(
+                                    text = if (!hasUsageAccess) {
+                                        "Usage access required. Monitoring is paused."
+                                    } else {
+                                        "Notifications disabled. Reminders are paused."
+                                    },
+                                    style = Style {
+                                        textStyle(typography.titleSmall)
+                                        contentColor(colors.onErrorContainer)
+                                    }
                                 )
-                                val penalizedName = appNamesByPackage[activePenalty!!.packageName] ?: activePenalty!!.packageName
-                                val remainingSec = (activePenalty!!.remainingMillis / 1000).coerceAtLeast(0)
-                                Text(
-                                    text = "$penalizedName: ${remainingSec / 60}m ${remainingSec % 60}s remaining",
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Permissions Alert Banner (Full width)
-            if (!hasUsageAccess || !hasNotificationPermission) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(BorderStroke(2.dp, BauhausBlack), RoundedCornerShape(0.dp)),
-                        colors = CardDefaults.cardColors(containerColor = BauhausRed),
-                        shape = RoundedCornerShape(0.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(24.dp)
-                                    .background(Color.White),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "!",
-                                    color = BauhausRed,
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black)
+                                ExpressiveText(
+                                    text = "Tap to review permissions",
+                                    style = Style {
+                                        textStyle(typography.labelMedium)
+                                        contentColor(colors.onErrorContainer.copy(alpha = 0.85f))
+                                    }
                                 )
                             }
-                            Spacer(modifier = Modifier.width(16.dp))
-                            Text(
-                                text = "PERMISSIONS REQUIRED. MONITORING IS INACTIVE.",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    color = Color.White,
-                                    fontWeight = FontWeight.Bold
-                                )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onErrorContainer
                             )
                         }
                     }
                 }
             }
 
-            // Section Header (Full width)
+            // Monitored Apps Section Header
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 4.dp),
+                        .padding(top = 6.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .background(BauhausBlue)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "MONITORED TARGETS",
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = FontWeight.Black,
-                            color = BauhausBlack
-                        )
+                    ExpressiveText(
+                        text = "Monitored apps",
+                        style = Style {
+                            textStyle(typography.titleMedium)
+                            contentColor(colors.onSurface)
+                        }
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     HorizontalDivider(
-                        thickness = 1.5.dp,
-                        color = BauhausBlack,
+                        thickness = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant,
                         modifier = Modifier.weight(1f)
                     )
                 }
             }
 
-            // Empty state (Full width)
+            // Empty State or Monitored Rules Grid
             if (rules.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 48.dp),
-                        contentAlignment = Alignment.Center
+                    ExpressiveCard(
+                        variant = ExpressiveCardVariant.Standard,
+                        modifier = Modifier.fillMaxWidth(),
+                        style = Style {
+                            contentPadding(24.dp)
+                        }
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
                             Box(
                                 modifier = Modifier
-                                    .size(32.dp)
-                                    .border(BorderStroke(2.dp, BauhausBlack), RoundedCornerShape(0.dp))
-                            )
+                                    .size(48.dp)
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Apps,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                             Spacer(modifier = Modifier.height(12.dp))
-                            Text(
-                                text = "NO APPS MONITORED",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
-                                color = BauhausBlack
+                            ExpressiveText(
+                                text = "No apps monitored yet",
+                                style = Style {
+                                    textStyle(typography.titleMedium)
+                                    contentColor(colors.onSurface)
+                                }
                             )
-                            Text(
-                                text = "TAP + TO ADD APPS TO QUOTA CONTROL",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = BauhausBlack.copy(alpha = 0.6f)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            ExpressiveText(
+                                text = "Tap Add app to set your first daily quota.",
+                                style = Style {
+                                    textStyle(typography.bodyMedium)
+                                    contentColor(colors.onSurfaceVariant)
+                                }
                             )
                         }
                     }
@@ -504,245 +578,258 @@ fun DashboardScreen(
                     val usedMinutes = (usedMillis / 1000 / 60).toInt()
                     val appName = appNamesByPackage[rule.packageName] ?: rule.packageName
                     AppUsageCard(
-                        rule = rule, 
+                        rule = rule,
                         appName = appName,
-                        usedMinutes = usedMinutes, 
+                        usedMinutes = usedMinutes,
                         onClick = { onAppClick(rule.packageName) }
                     )
                 }
             }
 
+            // Alternatives & Tools Header
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Card(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 16.dp)
-                        .border(BorderStroke(2.dp, BauhausBlack), RoundedCornerShape(0.dp))
-                        .clickable { onDiscoveryClick() },
-                    colors = CardDefaults.cardColors(containerColor = BauhausCanvas),
-                    shape = RoundedCornerShape(0.dp)
+                        .padding(top = 12.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ExpressiveText(
+                        text = "Intentional tools",
+                        style = Style {
+                            textStyle(typography.titleMedium)
+                            contentColor(colors.onSurface)
+                        }
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    HorizontalDivider(
+                        thickness = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            // Discovery Card
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                ExpressiveCard(
+                    variant = ExpressiveCardVariant.Standard,
+                    onClick = onDiscoveryClick,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(10.dp)
-                                        .background(BauhausRed)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "INTENTIONAL TOPIC DISCOVERY",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Black,
-                                        color = BauhausRed,
-                                        letterSpacing = 1.sp
-                                    )
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "Discover educational YouTube videos & Instagram resources without entering addictive recommendation loops.",
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontWeight = FontWeight.Medium,
-                                    color = BauhausBlack
-                                )
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
-                                .background(BauhausBlack),
+                                .size(44.dp)
+                                .clip(MaterialTheme.shapes.medium)
+                                .background(MaterialTheme.colorScheme.primaryContainer),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = "EXPLORE",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Black,
-                                    color = Color.White,
-                                    fontSize = 8.sp
-                                )
+                            Icon(
+                                imageVector = Icons.Rounded.Explore,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            ExpressiveText(
+                                text = "Intentional topic discovery",
+                                style = Style {
+                                    textStyle(typography.titleMedium)
+                                    contentColor(colors.onSurface)
+                                }
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            ExpressiveText(
+                                text = "Explore educational YouTube videos and Instagram resources without entering recommendation loops.",
+                                style = Style {
+                                    textStyle(typography.bodySmall)
+                                    contentColor(colors.onSurfaceVariant)
+                                }
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            // Recall Library Card
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                ExpressiveCard(
+                    variant = ExpressiveCardVariant.Tonal,
+                    onClick = onNotesClick,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(MaterialTheme.shapes.medium)
+                                .background(MaterialTheme.colorScheme.tertiaryContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Bookmarks,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            ExpressiveText(
+                                text = "Recall library",
+                                style = Style {
+                                    textStyle(typography.titleMedium)
+                                    contentColor(colors.onSurface)
+                                }
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            ExpressiveText(
+                                text = "Save conversations, study notes, PDFs, and handwritten pages with reminders to revisit them.",
+                                style = Style {
+                                    textStyle(typography.bodySmall)
+                                    contentColor(colors.onSurfaceVariant)
+                                }
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            // Algorithm Curation Guidance Card
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                ExpressiveCard(
+                    variant = ExpressiveCardVariant.Standard,
+                    onClick = onRecommendationGuidanceClick,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(MaterialTheme.shapes.medium)
+                                .background(MaterialTheme.colorScheme.secondaryContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            ExpressiveText(
+                                text = "Algorithm curation guidance",
+                                style = Style {
+                                    textStyle(typography.titleMedium)
+                                    contentColor(colors.onSurface)
+                                }
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            ExpressiveText(
+                                text = "Learn how to reset or guide YouTube and Instagram feeds toward intentional focus topics.",
+                                style = Style {
+                                    textStyle(typography.bodySmall)
+                                    contentColor(colors.onSurfaceVariant)
+                                }
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
 
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 12.dp)
-                        .border(BorderStroke(2.dp, BauhausBlack), RoundedCornerShape(0.dp))
-                        .clickable { onNotesClick() },
-                    colors = CardDefaults.cardColors(containerColor = BauhausYellow),
-                    shape = RoundedCornerShape(0.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "RECALL LIBRARY",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Black,
-                                    color = BauhausBlack,
-                                    letterSpacing = 1.sp
-                                )
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "Save agent conversations, study notes, PDFs, and handwritten pages. Get a reminder to revisit them.",
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontWeight = FontWeight.Medium,
-                                    color = BauhausBlack
-                                )
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .background(BauhausBlack),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "SAVE",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Black,
-                                    color = Color.White,
-                                    fontSize = 9.sp
-                                )
-                            )
-                        }
-                    }
-                }
-            }
-
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 12.dp)
-                        .border(BorderStroke(2.dp, BauhausBlack), RoundedCornerShape(0.dp))
-                        .clickable { onRecommendationGuidanceClick() },
-                    colors = CardDefaults.cardColors(containerColor = BauhausMuted),
-                    shape = RoundedCornerShape(0.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "ALGORITHM CURATION GUIDANCE",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Black,
-                                    color = BauhausBlue,
-                                    letterSpacing = 1.sp
-                                )
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "Learn how to reset or curate YouTube and Instagram recommendations toward intentional focus topics.",
-                                style = MaterialTheme.typography.bodySmall.copy(color = BauhausBlack)
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(28.dp)
-                                .background(BauhausYellow)
-                                .border(BorderStroke(1.5.dp, BauhausBlack), RoundedCornerShape(0.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "→",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black)
-                            )
-                        }
-                    }
-                }
-            }
-
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Spacer(modifier = Modifier.height(80.dp)) // fab padding
+                Spacer(modifier = Modifier.height(80.dp))
             }
         }
     }
 }
 
 @Composable
-fun AppUsageCard(rule: AppRule, appName: String, usedMinutes: Int, onClick: () -> Unit) {
+fun AppUsageCard(
+    rule: AppRule,
+    appName: String,
+    usedMinutes: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     val progress = if (rule.limitMinutes > 0) (usedMinutes.toFloat() / rule.limitMinutes).coerceIn(0f, 1f) else 0f
     val isWarning = progress >= 0.9f
-    
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(BorderStroke(2.dp, BauhausBlack), RoundedCornerShape(0.dp))
-            .clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(containerColor = BauhausCanvas),
-        shape = RoundedCornerShape(0.dp)
+    val effectsSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+
+    ExpressiveCard(
+        variant = ExpressiveCardVariant.Standard,
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .background(if (isWarning) BauhausRed else BauhausBlue)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = appName.uppercase(),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = BauhausBlack
-                    )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ExpressiveText(
+                text = appName,
+                style = Style {
+                    textStyle(typography.titleMedium)
+                    contentColor(colors.onSurface)
+                },
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            ExpressiveText(
+                text = "${usedMinutes}m / ${rule.limitMinutes}m",
+                style = Style {
+                    textStyle(typography.labelLarge)
+                    contentColor(if (isWarning) colors.error else colors.primary)
                 }
-                Text(
-                    text = "${usedMinutes}M / ${rule.limitMinutes}M", 
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
-                    color = if (isWarning) BauhausRed else BauhausBlack
-                )
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            
-            // Bauhaus Geometric Progress Bar
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(10.dp)
-                    .background(BauhausMuted)
-                    .border(BorderStroke(1.5.dp, BauhausBlack), RoundedCornerShape(0.dp))
-            ) {
-                if (progress > 0f) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(fraction = progress)
-                            .fillMaxHeight()
-                            .background(if (isWarning) BauhausRed else BauhausYellow)
-                    )
-                }
-            }
-            
-            if (!rule.isEnabled) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "PAUSED", 
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
-                    color = BauhausRed
+            )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        ExpressiveProgressBar(
+            progress = progress,
+            isWarning = isWarning
+        )
+
+        AnimatedVisibility(
+            visible = !rule.isEnabled,
+            enter = fadeIn(effectsSpec) + expandVertically(),
+            exit = fadeOut(effectsSpec) + shrinkVertically()
+        ) {
+            Column {
+                Spacer(modifier = Modifier.height(10.dp))
+                ExpressiveStatusBadge(
+                    text = "Paused",
+                    tone = ExpressiveBadgeTone.Caution
                 )
             }
         }

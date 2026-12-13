@@ -5,10 +5,12 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,154 +31,166 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.TabRowDefaults
-import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.doomscroller.feature.discovery.domain.ContentItem
 import com.example.doomscroller.feature.discovery.domain.ContentPlatform
 import com.example.doomscroller.feature.discovery.ui.components.ContentItemCard
 import com.example.doomscroller.feature.discovery.ui.components.IntentionModal
-import com.example.doomscroller.ui.theme.BauhausBlack
-import com.example.doomscroller.ui.theme.BauhausBlue
-import com.example.doomscroller.ui.theme.BauhausCanvas
-import com.example.doomscroller.ui.theme.BauhausMuted
-import com.example.doomscroller.ui.theme.BauhausRed
-import com.example.doomscroller.ui.theme.BauhausYellow
+import com.example.doomscroller.ui.components.ExpressiveBadgeTone
+import com.example.doomscroller.ui.components.ExpressiveCard
+import com.example.doomscroller.ui.components.ExpressiveCardVariant
+import com.example.doomscroller.ui.components.ExpressiveFilterChip
+import com.example.doomscroller.ui.components.ExpressiveIconButton
+import com.example.doomscroller.ui.components.ExpressiveStatusBadge
+import com.example.doomscroller.ui.theme.PillShape
 
-@Suppress("DEPRECATION")
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DiscoveryScreen(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
-    viewModel: DiscoveryViewModel = viewModel()
+    viewModel: DiscoveryViewModel = viewModel(factory = DiscoveryViewModel.factory(LocalContext.current))
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
 
+    DiscoveryContent(
+        uiState = uiState,
+        onBackClick = onBackClick,
+        onTabSelect = { viewModel.onTabSelect(it) },
+        onQueryChange = { viewModel.onQueryChange(it) },
+        onTopicPillClick = { viewModel.onTopicPillClick(it) },
+        onPlatformSelect = { viewModel.onPlatformSelect(it) },
+        onOpenItemClick = { viewModel.onOpenItemClick(it) },
+        onToggleSaveClick = { viewModel.onToggleSave(it) },
+        onConfirmIntention = { item, minutes ->
+            viewModel.onDismissIntention()
+            openContentIntent(context, item, minutes)
+        },
+        onDismissIntention = { viewModel.onDismissIntention() },
+        modifier = modifier
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun DiscoveryContent(
+    uiState: DiscoveryUiState,
+    onBackClick: () -> Unit,
+    onTabSelect: (Int) -> Unit,
+    onQueryChange: (String) -> Unit,
+    onTopicPillClick: (String) -> Unit,
+    onPlatformSelect: (ContentPlatform) -> Unit,
+    onOpenItemClick: (ContentItem) -> Unit,
+    onToggleSaveClick: (ContentItem) -> Unit,
+    onConfirmIntention: (ContentItem, Int) -> Unit,
+    onDismissIntention: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val effectsSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val spatialSizeSpec = MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(BauhausCanvas)
+            .background(MaterialTheme.colorScheme.surface)
             .safeDrawingPadding()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Bauhaus Header Bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(BauhausBlack)
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .clickable { onBackClick() }
-                            .padding(end = 12.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "← BACK",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.Black,
-                                color = BauhausYellow,
-                                letterSpacing = 1.sp
-                            )
+                    ExpressiveIconButton(onClick = onBackClick) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back"
                         )
                     }
-
+                    Spacer(modifier = Modifier.width(12.dp))
                     Text(
-                        text = "TOPIC DISCOVERY",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Black,
-                            color = Color.White,
-                            letterSpacing = 1.2.sp
-                        )
+                        text = "Topic discovery",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Box(modifier = Modifier.size(10.dp).background(BauhausRed))
-                    Box(modifier = Modifier.size(10.dp).background(BauhausBlue))
-                    Box(modifier = Modifier.size(10.dp).background(BauhausYellow))
-                }
+                ExpressiveStatusBadge(
+                    text = "Intentional",
+                    tone = ExpressiveBadgeTone.Primary
+                )
             }
 
-            // Tabs: DISCOVER vs SAVED
-            TabRow(
+            SecondaryTabRow(
                 selectedTabIndex = uiState.activeTab,
-                containerColor = BauhausCanvas,
-                contentColor = BauhausBlack,
-                indicator = { tabPositions ->
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.primary,
+                indicator = {
                     TabRowDefaults.SecondaryIndicator(
-                        modifier = Modifier.tabIndicatorOffset(tabPositions[uiState.activeTab]),
-                        height = 4.dp,
-                        color = BauhausBlack
+                        modifier = Modifier
+                            .tabIndicatorOffset(uiState.activeTab)
+                            .clip(PillShape),
+                        height = 3.dp,
+                        color = MaterialTheme.colorScheme.primary
                     )
                 },
                 divider = {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(2.dp)
-                            .background(BauhausBlack)
+                    HorizontalDivider(
+                        thickness = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant
                     )
                 }
             ) {
                 Tab(
                     selected = uiState.activeTab == 0,
-                    onClick = { viewModel.onTabSelect(0) },
+                    onClick = { onTabSelect(0) },
                     modifier = Modifier.heightIn(min = 48.dp),
                     text = {
                         Text(
-                            text = "DISCOVER TOPICS",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = 0.5.sp
-                            )
+                            text = "Discover topics",
+                            style = MaterialTheme.typography.labelLarge
                         )
                     }
                 )
                 Tab(
                     selected = uiState.activeTab == 1,
-                    onClick = { viewModel.onTabSelect(1) },
+                    onClick = { onTabSelect(1) },
                     modifier = Modifier.heightIn(min = 48.dp),
                     text = {
                         Text(
-                            text = "SAVED (${uiState.savedItems.size})",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = 0.5.sp
-                            )
+                            text = "Saved (${uiState.savedItems.size})",
+                            style = MaterialTheme.typography.labelLarge
                         )
                     }
                 )
             }
 
-            // Adaptive Content Grid
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 320.dp),
                 modifier = Modifier.fillMaxSize(),
@@ -185,134 +199,111 @@ fun DiscoveryScreen(
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 if (uiState.activeTab == 0) {
-                    // Search & Filter Header Section (Spans all columns)
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         Column {
-                            // Search input
                             OutlinedTextField(
                                 value = uiState.query,
-                                onValueChange = { viewModel.onQueryChange(it) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .border(BorderStroke(2.dp, BauhausBlack), RoundedCornerShape(0.dp)),
-                                placeholder = {
-                                    Text(
-                                        text = "Search educational topic (e.g., System Design)...",
-                                        style = MaterialTheme.typography.bodyMedium.copy(color = BauhausBlack.copy(alpha = 0.5f))
+                                onValueChange = onQueryChange,
+                                modifier = Modifier.fillMaxWidth(),
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Search,
+                                        contentDescription = null
                                     )
                                 },
+                                placeholder = {
+                                    Text("Search educational topic (e.g., System Design)…")
+                                },
                                 singleLine = true,
-                                shape = RoundedCornerShape(0.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = Color.White,
-                                    unfocusedContainerColor = Color.White,
-                                    focusedBorderColor = BauhausBlack,
-                                    unfocusedBorderColor = BauhausBlack,
-                                    focusedTextColor = BauhausBlack,
-                                    unfocusedTextColor = BauhausBlack
-                                )
+                                shape = MaterialTheme.shapes.small
                             )
 
                             Spacer(modifier = Modifier.height(12.dp))
 
-                            // Suggested Topic Pills
                             FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 uiState.suggestedTopics.forEach { topic ->
                                     val isSelected = uiState.query.equals(topic, ignoreCase = true)
-                                    Box(
-                                        modifier = Modifier
-                                            .heightIn(min = 48.dp)
-                                            .border(
-                                                BorderStroke(if (isSelected) 2.dp else 1.dp, BauhausBlack),
-                                                RoundedCornerShape(0.dp)
-                                            )
-                                            .background(if (isSelected) BauhausYellow else BauhausCanvas)
-                                            .clickable { viewModel.onTopicPillClick(topic) }
-                                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = topic,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = if (isSelected) FontWeight.Black else FontWeight.Bold,
-                                                color = BauhausBlack
-                                            )
-                                        )
-                                    }
+                                    ExpressiveFilterChip(
+                                        selected = isSelected,
+                                        onClick = { onTopicPillClick(topic) },
+                                        label = topic
+                                    )
                                 }
                             }
 
                             Spacer(modifier = Modifier.height(14.dp))
 
-                            // Platform Filter Chips
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                ContentPlatform.values().forEach { platform ->
+                                ContentPlatform.entries.forEach { platform ->
                                     val isSelected = uiState.selectedPlatform == platform
-                                    val chipBg = when {
-                                        !isSelected -> BauhausCanvas
-                                        platform == ContentPlatform.YOUTUBE -> BauhausRed
-                                        platform == ContentPlatform.INSTAGRAM -> BauhausBlue
-                                        else -> BauhausBlack
-                                    }
-                                    val textColor = if (isSelected) Color.White else BauhausBlack
-
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = 48.dp)
-                                            .border(
-                                                BorderStroke(if (isSelected) 2.dp else 1.dp, BauhausBlack),
-                                                RoundedCornerShape(0.dp)
-                                            )
-                                            .background(chipBg)
-                                            .clickable { viewModel.onPlatformSelect(platform) },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = platform.displayName,
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontWeight = FontWeight.Black,
-                                                color = textColor,
-                                                letterSpacing = 1.sp
-                                            )
-                                        )
-                                    }
-                                }
-                            }
-
-                            // Source notice / Policy transparency banner
-                            if (!uiState.sourceNotice.isNullOrBlank()) {
-                                Spacer(modifier = Modifier.height(12.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .border(BorderStroke(1.dp, BauhausBlack))
-                                        .background(BauhausMuted)
-                                        .padding(10.dp)
-                                ) {
-                                    Text(
-                                        text = "ℹ " + uiState.sourceNotice!!,
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            color = BauhausBlack,
-                                            fontSize = 11.sp,
-                                            lineHeight = 15.sp
-                                        )
+                                    ExpressiveFilterChip(
+                                        selected = isSelected,
+                                        onClick = { onPlatformSelect(platform) },
+                                        label = platform.displayName,
+                                        modifier = Modifier.weight(1f)
                                     )
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(8.dp))
+                            AnimatedVisibility(
+                                visible = !uiState.sourceNotice.isNullOrBlank(),
+                                enter = fadeIn(animationSpec = effectsSpec) + expandVertically(animationSpec = spatialSizeSpec),
+                                exit = fadeOut(animationSpec = effectsSpec) + shrinkVertically(animationSpec = spatialSizeSpec)
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    ExpressiveCard(
+                                        variant = ExpressiveCardVariant.Tonal,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Info,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = uiState.sourceNotice.orEmpty(),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            AnimatedVisibility(
+                                visible = !uiState.errorMessage.isNullOrBlank(),
+                                enter = fadeIn(animationSpec = effectsSpec) + expandVertically(animationSpec = spatialSizeSpec),
+                                exit = fadeOut(animationSpec = effectsSpec) + shrinkVertically(animationSpec = spatialSizeSpec)
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    ExpressiveCard(
+                                        variant = ExpressiveCardVariant.Alert,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = uiState.errorMessage.orEmpty(),
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(4.dp))
                         }
                     }
 
-                    // Loading State
                     if (uiState.isLoading) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
                             Box(
@@ -321,62 +312,64 @@ fun DiscoveryScreen(
                                     .padding(32.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                CircularProgressIndicator(color = BauhausBlack)
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    Text(
+                                        text = "Finding intentional resources…",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                     } else if (uiState.results.isEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .border(BorderStroke(2.dp, BauhausBlack))
-                                    .background(Color.White)
-                                    .padding(24.dp),
-                                contentAlignment = Alignment.Center
+                            ExpressiveCard(
+                                variant = ExpressiveCardVariant.Standard,
+                                modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
-                                    text = "No intentional content found for \"${uiState.query}\". Try another educational topic.",
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        color = BauhausBlack
-                                    )
+                                    text = if (uiState.query.isBlank()) {
+                                        "Enter a topic or pick a suggested subject above to discover educational resources."
+                                    } else {
+                                        "No intentional content found for \"${uiState.query}\". Try another educational topic."
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
                     } else {
-                        // Render Content Cards
                         items(uiState.results, key = { it.id }) { item ->
                             ContentItemCard(
                                 item = item,
-                                onOpenClick = { viewModel.onOpenItemClick(it) },
-                                onToggleSaveClick = { viewModel.onToggleSave(it) }
+                                onOpenClick = onOpenItemClick,
+                                onToggleSaveClick = onToggleSaveClick
                             )
                         }
                     }
                 } else {
-                    // SAVED TAB
                     if (uiState.savedItems.isEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .border(BorderStroke(2.dp, BauhausBlack))
-                                    .background(Color.White)
-                                    .padding(32.dp),
-                                contentAlignment = Alignment.Center
+                            ExpressiveCard(
+                                variant = ExpressiveCardVariant.Tonal,
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
                                     Text(
-                                        text = "NO SAVED ITEMS YET",
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            fontWeight = FontWeight.Black,
-                                            color = BauhausBlack
-                                        )
+                                        text = "No saved items yet",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Text(
                                         text = "Bookmark videos and creators from the Discover tab for intentional study.",
-                                        style = MaterialTheme.typography.bodySmall.copy(color = BauhausBlack)
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -385,8 +378,8 @@ fun DiscoveryScreen(
                         items(uiState.savedItems, key = { it.id }) { item ->
                             ContentItemCard(
                                 item = item,
-                                onOpenClick = { viewModel.onOpenItemClick(it) },
-                                onToggleSaveClick = { viewModel.onToggleSave(it) }
+                                onOpenClick = onOpenItemClick,
+                                onToggleSaveClick = onToggleSaveClick
                             )
                         }
                     }
@@ -394,15 +387,11 @@ fun DiscoveryScreen(
             }
         }
 
-        // Intention Modal Dialog
         uiState.selectedItemForIntention?.let { item ->
             IntentionModal(
                 item = item,
-                onConfirm = { minutes ->
-                    viewModel.onDismissIntention()
-                    openContentIntent(context, item, minutes)
-                },
-                onDismiss = { viewModel.onDismissIntention() }
+                onConfirm = { minutes -> onConfirmIntention(item, minutes) },
+                onDismiss = onDismissIntention
             )
         }
     }
@@ -422,7 +411,7 @@ private fun openContentIntent(context: Context, item: ContentItem, minutes: Int)
 
     try {
         context.startActivity(intent)
-    } catch (e: ActivityNotFoundException) {
+    } catch (_: ActivityNotFoundException) {
         Toast.makeText(context, "No app found to open this link.", Toast.LENGTH_SHORT).show()
     }
 }

@@ -260,17 +260,17 @@ class NotificationRateLimiterTest {
 
     @Test
     fun `penalty duration is separate from reminder interval`() {
-        // Default penalty duration in RuleEvaluator is 5 minutes
-        assertEquals(5 * 60 * 1000L, RuleEvaluator.MINIMUM_PENALTY_MILLIS)
+        // Default penalty duration in ReminderEscalationEvaluator is 5 minutes
+        assertEquals(5 * 60 * 1000L, ReminderEscalationEvaluator.DEFAULT_PENALTY_COOLDOWN_MILLIS)
 
         // Changing reminder interval to 1 minute does not alter penalty duration
         prefs.setReminderIntervalMinutes(1)
         assertEquals(1, prefs.getReminderIntervalMinutes())
-        assertEquals(5 * 60 * 1000L, RuleEvaluator.MINIMUM_PENALTY_MILLIS)
+        assertEquals(5 * 60 * 1000L, ReminderEscalationEvaluator.DEFAULT_PENALTY_COOLDOWN_MILLIS)
 
         // Changing reminder interval to 60 minutes does not alter penalty duration
         prefs.setReminderIntervalMinutes(60)
         assertEquals(60, prefs.getReminderIntervalMinutes())
-        assertEquals(5 * 60 * 1000L, RuleEvaluator.MINIMUM_PENALTY_MILLIS)
+        assertEquals(5 * 60 * 1000L, ReminderEscalationEvaluator.DEFAULT_PENALTY_COOLDOWN_MILLIS)
     }
 }

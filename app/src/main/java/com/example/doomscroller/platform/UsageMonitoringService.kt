@@ -8,6 +8,7 @@ import android.content.IntentFilter
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
+import androidx.core.content.ContextCompat
 import com.example.doomscroller.data.PreferencesManager
 import com.example.doomscroller.data.monitor.UsageRepository
 import com.example.doomscroller.domain.EnforcementManager
@@ -74,6 +75,7 @@ class UsageMonitoringService : Service() {
     private lateinit var prefs: PreferencesManager
     private lateinit var enforcementManager: EnforcementManager
     private lateinit var notificationCoordinator: NotificationCoordinator
+    private lateinit var permissionManager: PermissionManager
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -96,6 +98,7 @@ class UsageMonitoringService : Service() {
         prefs = PreferencesManager(applicationContext)
         enforcementManager = EnforcementManager.getInstance(applicationContext)
         notificationCoordinator = NotificationCoordinator(applicationContext)
+        permissionManager = PermissionManager(applicationContext)
 
         val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
         isScreenOn = powerManager?.isInteractive ?: true
@@ -104,7 +107,12 @@ class UsageMonitoringService : Service() {
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_SCREEN_OFF)
         }
-        registerReceiver(screenReceiver, filter)
+        ContextCompat.registerReceiver(
+            this,
+            screenReceiver,
+            filter,
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
 
         // Start as foreground service immediately
         val notification = notificationCoordinator.createServiceNotification()
@@ -134,7 +142,16 @@ class UsageMonitoringService : Service() {
 
     private suspend fun runEvaluationOnce() {
         try {
+            if (!permissionManager.hasUsageAccess()) {
+                stopSelf()
+                return
+            }
             val rules = prefs.getRules().filter { it.isEnabled }
+            val hasActiveRestrictions = enforcementManager.hasActivePenaltiesOrInterventions()
+            if (rules.isEmpty() && !hasActiveRestrictions) {
+                stopSelf()
+                return
+            }
             val snapshot = usageRepository.getUsageSnapshot(forceRefresh = true)
             enforcementManager.evaluateRules(
                 usageMap = snapshot.usageMap,
@@ -152,9 +169,19 @@ class UsageMonitoringService : Service() {
         monitoringJob = serviceScope.launch {
             Log.i(TAG, "Monitoring loop started on background coroutine")
             while (isActive) {
+                if (!permissionManager.hasUsageAccess()) {
+                    Log.i(TAG, "Usage access revoked; stopping UsageMonitoringService")
+                    stopSelf()
+                    break
+                }
+                val rules = prefs.getRules().filter { it.isEnabled }
                 val hasActiveRestrictions = enforcementManager.hasActivePenaltiesOrInterventions()
+                if (rules.isEmpty() && !hasActiveRestrictions) {
+                    Log.i(TAG, "No enabled rules or active restrictions; stopping UsageMonitoringService")
+                    stopSelf()
+                    break
+                }
                 try {
-                    val rules = prefs.getRules().filter { it.isEnabled }
                     val snapshot = usageRepository.getUsageSnapshot(forceRefresh = hasActiveRestrictions)
                     enforcementManager.evaluateRules(
                         usageMap = snapshot.usageMap,
@@ -167,7 +194,7 @@ class UsageMonitoringService : Service() {
 
                 val sleepTime = if (!isScreenOn) {
                     SCREEN_OFF_POLL_INTERVAL_MS
-                } else if (hasActiveRestrictions) {
+                } else if (enforcementManager.hasActivePenaltiesOrInterventions()) {
                     RESTRICTED_FAST_POLL_INTERVAL_MS
                 } else {
                     SCREEN_ON_POLL_INTERVAL_MS

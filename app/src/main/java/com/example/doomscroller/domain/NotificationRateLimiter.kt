@@ -1,8 +1,5 @@
 package com.example.doomscroller.domain
 
-import android.util.Log
-import com.example.doomscroller.data.PreferencesManager
-
 interface NotificationPolicyPreferences {
     fun getReminderIntervalMinutes(): Int
     fun setReminderIntervalMinutes(minutes: Int)
@@ -24,7 +21,10 @@ data class RateLimitResult(
     val reason: String
 )
 
-class NotificationRateLimiter(private val prefs: NotificationPolicyPreferences) {
+class NotificationRateLimiter(
+    private val prefs: NotificationPolicyPreferences,
+    private val logger: DomainLogger = NoOpDomainLogger
+) {
     companion object {
         private const val TAG = "NotificationRateLimiter"
         const val WINDOW_MILLIS = 15 * 60 * 1000L // 15-minute rolling window
@@ -68,7 +68,7 @@ class NotificationRateLimiter(private val prefs: NotificationPolicyPreferences) 
         // Rule 3: Rolling 15-minute frequency cap (never exceed cap in any rolling 15m window)
         if (rollingWindow.size >= cap) {
             val reason = "Rolling 15-minute cap of $cap notifications reached (${rollingWindow.size}/$cap in window)"
-            Log.w(TAG, "[$packageName] SUPPRESSED: $reason")
+            logger.w(TAG, "[$packageName] SUPPRESSED: $reason")
             return RateLimitResult(
                 allowed = false,
                 countIn15mWindow = rollingWindow.size,
@@ -86,7 +86,7 @@ class NotificationRateLimiter(private val prefs: NotificationPolicyPreferences) 
                 if (elapsed < intervalMillis) {
                     val remainingSec = (intervalMillis - elapsed) / 1000
                     val reason = "Reminder interval of ${intervalMinutes}m not elapsed (${elapsed / 1000}s elapsed, ${remainingSec}s remaining)"
-                    Log.d(TAG, "[$packageName] SUPPRESSED: $reason")
+                    logger.d(TAG, "[$packageName] SUPPRESSED: $reason")
                     return RateLimitResult(
                         allowed = false,
                         countIn15mWindow = rollingWindow.size,
@@ -107,7 +107,7 @@ class NotificationRateLimiter(private val prefs: NotificationPolicyPreferences) 
         }
 
         val reason = "Notification permitted (isNewEpisode=$isNewEpisode). Window count: $newCount/$cap. Interval: ${intervalMinutes}m"
-        Log.i(TAG, "[$packageName] PERMITTED: $reason")
+        logger.i(TAG, "[$packageName] PERMITTED: $reason")
         return RateLimitResult(
             allowed = true,
             countIn15mWindow = newCount,
@@ -124,7 +124,7 @@ class NotificationRateLimiter(private val prefs: NotificationPolicyPreferences) 
     @Synchronized
     fun onConditionEnded(packageName: String) {
         prefs.clearActiveReminderState(packageName)
-        Log.i(TAG, "[$packageName] Cleared active episode reminder state (condition ended)")
+        logger.i(TAG, "[$packageName] Cleared active episode reminder state (condition ended)")
     }
 
     /**
@@ -134,6 +134,6 @@ class NotificationRateLimiter(private val prefs: NotificationPolicyPreferences) 
     fun resetAll(packageName: String) {
         prefs.clearNotificationHistory(packageName)
         prefs.clearActiveReminderState(packageName)
-        Log.i(TAG, "[$packageName] Cleared all notification history and active reminder state")
+        logger.i(TAG, "[$packageName] Cleared all notification history and active reminder state")
     }
 }

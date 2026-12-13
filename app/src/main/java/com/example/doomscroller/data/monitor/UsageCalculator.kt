@@ -90,8 +90,8 @@ object UsageCalculator {
 
             when (event.eventType) {
                 RawUsageEvent.ACTIVITY_RESUMED -> {
-                    // Close previous foreground session if a different app was active
-                    if (currentFgPackage != null && currentFgPackage != event.packageName) {
+                    // Close any open foreground session (even same package) to prevent dropping accrued time
+                    if (currentFgPackage != null) {
                         closeCurrentSession(time)
                     }
                     currentFgPackage = event.packageName

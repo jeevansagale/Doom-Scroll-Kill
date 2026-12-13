@@ -3,10 +3,13 @@ package com.example.doomscroller.domain
 import com.example.doomscroller.data.EnforcementState
 import com.example.doomscroller.data.PendingIntervention
 import com.example.doomscroller.data.ReminderSession
+import com.example.doomscroller.domain.learning.QuestionBank
+import com.example.doomscroller.domain.learning.QuestionCategory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 
 class ReminderEscalationEvaluatorTest {
     private val evaluator = ReminderEscalationEvaluator()
@@ -19,7 +22,6 @@ class ReminderEscalationEvaluatorTest {
             session = session,
             isForeground = true,
             currentUsageMillis = 9 * MINUTE,
-            intervalMinutes = 5,
             ignoredLimit = 3,
             dailyLimitMinutes = 10,
             reminderIntervalMinutes = 3,
@@ -31,7 +33,6 @@ class ReminderEscalationEvaluatorTest {
             session = session,
             isForeground = true,
             currentUsageMillis = 10 * MINUTE,
-            intervalMinutes = 5,
             ignoredLimit = 3,
             dailyLimitMinutes = 10,
             reminderIntervalMinutes = 3,
@@ -42,44 +43,64 @@ class ReminderEscalationEvaluatorTest {
         assertEquals(1, reminder.reminderNumber)
         assertEquals(3, reminder.intervalMinutes)
         assertEquals(100_000L, atQuota.first.lastReminderTimeMillis)
+        assertEquals(10 * MINUTE, atQuota.first.qualifyingUsageMillis)
         assertEquals(EnforcementState.REMINDER_DUE, atQuota.first.currentState)
     }
 
     @Test
-    fun `repeat reminders follow global reminder interval after first quota warning`() {
-        val firstSent = ReminderSession(
-            packageName = packageName,
-            qualifyingUsageMillis = 0L,
-            reminderCount = 1,
-            lastReminderTimeMillis = 100_000L,
-            currentState = EnforcementState.REMINDER_SENT
-        )
-
-        val beforeCadence = evaluator.evaluate(
-            session = firstSent,
+    fun `repeat reminders require foreground usage delta and never trigger from wall-clock time in another app`() {
+        val (firstSession, firstDecision) = evaluator.evaluate(
+            session = ReminderSession(packageName = packageName),
             isForeground = true,
             currentUsageMillis = 10 * MINUTE,
-            intervalMinutes = 5,
-            ignoredLimit = 3,
             dailyLimitMinutes = 10,
             reminderIntervalMinutes = 3,
-            now = 100_000L + 2 * MINUTE
+            ignoredLimit = 3,
+            now = 100_000L
         )
-        assertTrue(beforeCadence.second is EscalationDecision.NoAction)
+        assertTrue(firstDecision is EscalationDecision.SendReminder)
+        assertEquals(10 * MINUTE, firstSession.qualifyingUsageMillis)
+        val sentSession = evaluator.markReminderSent(firstSession)
 
-        val afterCadence = evaluator.evaluate(
-            session = firstSent,
+        // User spends 10 minutes of wall-clock time in another app; monitored usage stays 10m.
+        // Returning to monitored app must NOT trigger an immediate repeat reminder.
+        val wallClockOnly = evaluator.evaluate(
+            session = sentSession,
             isForeground = true,
             currentUsageMillis = 10 * MINUTE,
-            intervalMinutes = 5,
-            ignoredLimit = 3,
             dailyLimitMinutes = 10,
             reminderIntervalMinutes = 3,
-            now = 100_000L + 3 * MINUTE
+            ignoredLimit = 3,
+            now = 100_000L + 10 * MINUTE
         )
-        assertTrue(afterCadence.second is EscalationDecision.SendReminder)
-        assertEquals(2, (afterCadence.second as EscalationDecision.SendReminder).reminderNumber)
-        assertEquals(0, afterCadence.first.ignoredCount)
+        assertTrue(wallClockOnly.second is EscalationDecision.NoAction)
+
+        // User adds 2 more minutes of monitored foreground usage (total 12m < 10m + 3m): still NoAction
+        val beforeDelta = evaluator.evaluate(
+            session = sentSession,
+            isForeground = true,
+            currentUsageMillis = 12 * MINUTE,
+            dailyLimitMinutes = 10,
+            reminderIntervalMinutes = 3,
+            ignoredLimit = 3,
+            now = 100_000L + 12 * MINUTE
+        )
+        assertTrue(beforeDelta.second is EscalationDecision.NoAction)
+
+        // User reaches 3 minutes of new foreground usage (13m): triggers reminder #2 and advances baseline
+        val afterDelta = evaluator.evaluate(
+            session = sentSession,
+            isForeground = true,
+            currentUsageMillis = 13 * MINUTE,
+            dailyLimitMinutes = 10,
+            reminderIntervalMinutes = 3,
+            ignoredLimit = 3,
+            now = 100_000L + 13 * MINUTE
+        )
+        assertTrue(afterDelta.second is EscalationDecision.SendReminder)
+        assertEquals(2, (afterDelta.second as EscalationDecision.SendReminder).reminderNumber)
+        assertEquals(13 * MINUTE, afterDelta.first.qualifyingUsageMillis)
+        assertEquals(0, afterDelta.first.ignoredCount)
     }
 
     @Test
@@ -103,7 +124,8 @@ class ReminderEscalationEvaluatorTest {
                 session = session,
                 isForeground = false,
                 currentUsageMillis = 5 * MINUTE,
-                intervalMinutes = 5,
+                dailyLimitMinutes = 5,
+                reminderIntervalMinutes = 5,
                 ignoredLimit = 3,
                 pendingIntervention = pending,
                 now = deadline,
@@ -125,7 +147,8 @@ class ReminderEscalationEvaluatorTest {
             session = session,
             isForeground = false,
             currentUsageMillis = 5 * MINUTE,
-            intervalMinutes = 5,
+            dailyLimitMinutes = 5,
+            reminderIntervalMinutes = 5,
             ignoredLimit = 3,
             pendingIntervention = finalPending,
             now = 400_000L,
@@ -146,7 +169,6 @@ class ReminderEscalationEvaluatorTest {
             session = session,
             isForeground = true,
             currentUsageMillis = 2 * MINUTE,
-            intervalMinutes = 5,
             ignoredLimit = 1,
             dailyLimitMinutes = 5,
             reminderIntervalMinutes = 5,
@@ -158,23 +180,29 @@ class ReminderEscalationEvaluatorTest {
     }
 
     @Test
-    fun `acknowledgment resets consecutive ignores`() {
+    fun `acknowledgment resets consecutive ignores and anchors usage baseline`() {
         val session = ReminderSession(
             packageName = packageName,
+            qualifyingUsageMillis = 10 * MINUTE,
             reminderCount = 3,
             ignoredCount = 2,
             lastReminderTimeMillis = 10_000L,
             currentState = EnforcementState.REMINDER_SENT
         )
-        val acknowledged = evaluator.acknowledge(session, now = 20_000L)
+        val acknowledged = evaluator.acknowledge(
+            session = session,
+            now = 20_000L,
+            currentUsageMillis = 11 * MINUTE
+        )
         assertEquals(0, acknowledged.ignoredCount)
         assertEquals(3, acknowledged.reminderCount)
         assertEquals(20_000L, acknowledged.lastReminderTimeMillis)
+        assertEquals(11 * MINUTE, acknowledged.qualifyingUsageMillis)
         assertTrue(acknowledged.isAcknowledged)
     }
 
     @Test
-    fun `restriction release still requires both cooldown and learning gate`() {
+    fun `restriction release requires both cooldown and learning gate`() {
         val now = 1_000_000L
         val (enforced, decision) = evaluator.transitionToNoAck(
             session = ReminderSession(packageName = packageName, ignoredCount = 2),
@@ -193,7 +221,8 @@ class ReminderEscalationEvaluatorTest {
             session = beforeCooldown,
             isForeground = true,
             currentUsageMillis = 15 * MINUTE,
-            intervalMinutes = 5,
+            dailyLimitMinutes = 5,
+            reminderIntervalMinutes = 5,
             ignoredLimit = 3,
             now = now + 4 * MINUTE
         )
@@ -204,13 +233,88 @@ class ReminderEscalationEvaluatorTest {
             session = beforeCooldown,
             isForeground = true,
             currentUsageMillis = 15 * MINUTE,
-            intervalMinutes = 5,
+            dailyLimitMinutes = 5,
+            reminderIntervalMinutes = 5,
             ignoredLimit = 3,
             now = now + 5 * MINUTE
         )
         assertTrue(ready.second is EscalationDecision.PenaltyExpired)
         assertFalse(ready.first.isEnforcementActive)
         assertEquals(15 * MINUTE, ready.first.qualifyingUsageMillis)
+    }
+
+    @Test
+    fun `midnight rollover resets non-enforcing session counters and baseline`() {
+        val day1 = LocalDate.of(2026, 10, 18)
+        val day2 = LocalDate.of(2026, 10, 19)
+        val day1Session = ReminderSession(
+            packageName = packageName,
+            qualifyingUsageMillis = 25 * MINUTE,
+            reminderCount = 2,
+            ignoredCount = 2,
+            currentState = EnforcementState.MONITORING,
+            sessionDate = day1.toString()
+        )
+
+        val (reset, decision) = evaluator.evaluate(
+            session = day1Session,
+            isForeground = true,
+            currentUsageMillis = 2 * MINUTE,
+            dailyLimitMinutes = 10,
+            reminderIntervalMinutes = 5,
+            ignoredLimit = 3,
+            now = 2_000_000L,
+            currentDate = day2
+        )
+
+        assertTrue(decision is EscalationDecision.NoAction)
+        assertEquals(0L, reset.qualifyingUsageMillis)
+        assertEquals(0, reset.reminderCount)
+        assertEquals(0, reset.ignoredCount)
+        assertEquals(day2.toString(), reset.sessionDate)
+    }
+
+    @Test
+    fun `submitAnswer rejects wrong answers and completes only after 2 distinct correct answers`() {
+        val q1 = QuestionBank.selectDistinctQuestions(2)[0]
+        val q2 = QuestionBank.selectDistinctQuestions(2, excludeIds = setOf(q1.id))[0]
+        val wrongOption = q1.options.first { it != q1.correctAnswer }
+
+        val initial = ReminderSession(
+            packageName = packageName,
+            isEnforcementActive = true,
+            learningQuestions = listOf(q1.id, q2.id),
+            currentState = EnforcementState.LEARNING_GATE_REQUIRED
+        )
+
+        val (afterWrong, wrongResult) = evaluator.submitAnswer(initial, q1.id, wrongOption)
+        assertFalse(wrongResult.isCorrect)
+        assertFalse(wrongResult.isCompleted)
+        assertEquals(0, wrongResult.correctCount)
+        assertEquals(q1.explanation, wrongResult.explanation)
+
+        val (afterFirst, firstResult) = evaluator.submitAnswer(afterWrong, q1.id, q1.correctAnswer)
+        assertTrue(firstResult.isCorrect)
+        assertFalse(firstResult.isCompleted)
+        assertEquals(1, firstResult.correctCount)
+
+        // Duplicate submission of q1 must not advance counter to 2
+        val (afterDuplicate, dupResult) = evaluator.submitAnswer(afterFirst, q1.id, q1.correctAnswer)
+        assertFalse(dupResult.isCompleted)
+        assertEquals(1, dupResult.correctCount)
+
+        val (afterSecond, secondResult) = evaluator.submitAnswer(afterDuplicate, q2.id, q2.correctAnswer)
+        assertTrue(secondResult.isCorrect)
+        assertTrue(secondResult.isCompleted)
+        assertEquals(2, secondResult.correctCount)
+        assertTrue(afterSecond.isLearningGateCompleted)
+        assertEquals(EnforcementState.LEARNING_GATE_COMPLETED, afterSecond.currentState)
+    }
+
+    @Test
+    fun `selectDistinctQuestions serves only digital wellbeing questions`() {
+        val sampled = QuestionBank.selectDistinctQuestions(40)
+        assertTrue(sampled.none { it.category == QuestionCategory.DSA })
     }
 
     companion object {

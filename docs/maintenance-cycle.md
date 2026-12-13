@@ -15,7 +15,7 @@ Continuously improve Doom-Scroll-Kill across product experience, visual design, 
 1. Read `AGENTS.md`, `README.md`, and `docs/testing.md` before changing code.
 2. Inspect the current `main` branch, open issues, recent commits, and latest Android Actions results. Do not rely on an old roadmap when the code has moved.
 3. Identify the highest-value improvement using user impact, correctness, accessibility, maintainability, and implementation risk.
-4. Review the affected UI for hierarchy, spacing, typography, contrast, touch targets, and loading/empty/error/permission states. Preserve the Bauhaus visual system defined in `AGENTS.md`.
+4. Review the affected UI for hierarchy, spacing, typography, contrast, touch targets, and loading/empty/error/permission states. Preserve the Material 3 Expressive visual system defined in `AGENTS.md` and `docs/design-system-m3-expressive.md`.
 5. Keep domain policy deterministic and testable. Keep Android framework calls at platform boundaries. Avoid speculative abstractions and broad refactors without a concrete benefit.
 6. Preserve enforcement, notification-delivery, Recall Library, and privacy invariants in `AGENTS.md`. Any new behaviour needs regression tests.
 7. Update relevant documentation and release notes when behaviour, setup, or user-facing capabilities change.
@@ -27,7 +27,7 @@ Continuously improve Doom-Scroll-Kill across product experience, visual design, 
 Review these areas each cycle; work only where the current code shows a real opportunity.
 
 - **Product and UX:** focus setup, app selection, quota comprehension, intervention clarity, user-controlled exits, note capture, Quick Read, review and snooze flows.
-- **Visual design and accessibility:** consistency with the warm cream canvas, high-contrast typography, red/blue/yellow accents, square-corner geometry, minimum 48 dp primary touch targets, readable notification previews, and clear permission/error states.
+- **Visual design and accessibility:** consistency with Material 3 Expressive (dynamic color + light/dark expressive fallback palettes, tonal surface hierarchy, rounded geometry, `MotionScheme.expressive()`, Jetpack Compose Styles API), high-contrast typography, minimum 48 dp primary touch targets, readable notification previews, and clear permission/error states.
 - **Architecture:** separation of data/domain/platform/UI responsibilities, persistence boundaries, WorkManager uniqueness and cancellation, state restoration, navigation and intent validation.
 - **Reliability and privacy:** usage-event accounting, midnight boundaries, notification acceptance/retry semantics, secure lock-screen previews, local-only storage, attachment handling, and Android background restrictions.
 - **Engineering quality:** regression tests, maintainable Kotlin, dependency/toolchain health, build reproducibility, and accurate documentation.

@@ -1,8 +1,11 @@
 package com.example.doomscroller.ui.screens
 
-import androidx.compose.foundation.BorderStroke
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,69 +18,74 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.style.Style
+import androidx.compose.foundation.style.border
+import androidx.compose.foundation.style.contentPadding
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.HourglassTop
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.activity.compose.BackHandler
-import com.example.doomscroller.data.PreferencesManager
-import com.example.doomscroller.domain.EnforcementManager
-import com.example.doomscroller.ui.theme.BauhausBlack
-import com.example.doomscroller.ui.theme.BauhausBlue
-import com.example.doomscroller.ui.theme.BauhausCanvas
-import com.example.doomscroller.ui.theme.BauhausMuted
-import com.example.doomscroller.ui.theme.BauhausRed
-import com.example.doomscroller.ui.theme.BauhausYellow
+import com.example.doomscroller.ui.AppViewModel
+import com.example.doomscroller.ui.components.ExpressiveBadgeTone
+import com.example.doomscroller.ui.components.ExpressiveButton
+import com.example.doomscroller.ui.components.ExpressiveButtonVariant
+import com.example.doomscroller.ui.components.ExpressiveCard
+import com.example.doomscroller.ui.components.ExpressiveCardVariant
+import com.example.doomscroller.ui.components.ExpressiveProgressBar
+import com.example.doomscroller.ui.components.ExpressiveStatusBadge
+import com.example.doomscroller.ui.components.ExpressiveText
+import com.example.doomscroller.ui.theme.colors
+import com.example.doomscroller.ui.theme.shapes
 import kotlinx.coroutines.delay
+import java.util.Locale
+
+private enum class InterruptionPhase {
+    PENDING_INTERVENTION,
+    PENALTY_COOLDOWN,
+    CLEARED
+}
 
 @Composable
 fun InterruptionScreen(
     packageName: String,
+    viewModel: AppViewModel,
     onLeaveAppClick: () -> Unit,
     onContinueClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // Intercept back gesture so user does not accidentally return to the distracting app
     BackHandler {
         onLeaveAppClick()
     }
 
-    val context = LocalContext.current
-    val enforcementManager = remember { EnforcementManager.getInstance(context) }
-    val prefs = remember { PreferencesManager(context) }
-    val session = remember(packageName) { prefs.getReminderSession(packageName) }
-    val rule = remember(packageName) { prefs.getRules().find { it.packageName == packageName } }
-    val ignoredLimit = remember { prefs.getIgnoredReminderLimit() }
-    val intervalMinutes = rule?.limitMinutes ?: 5
-    val appName = remember(packageName) {
-        try {
-            val pm = context.packageManager
-            val info = pm.getApplicationInfo(packageName, 0)
-            pm.getApplicationLabel(info).toString()
-        } catch (e: Exception) {
-            packageName
-        }
-    }
+    val reminderIntervalMinutes by viewModel.reminderIntervalMinutes.collectAsState()
+    val ignoredLimit by viewModel.ignoredReminderLimit.collectAsState()
+    val restrictionDurationMinutes by viewModel.restrictionDurationMinutes.collectAsState()
+    val pendingInterventions by viewModel.pendingInterventions.collectAsState()
+    val activePenalties by viewModel.activePenalties.collectAsState()
+    val activePenaltyFallback by viewModel.activePenalty.collectAsState()
+
+    val appName = remember(packageName) { viewModel.getAppName(packageName) }
 
     var currentTime by remember { mutableLongStateOf(System.currentTimeMillis()) }
-
     LaunchedEffect(Unit) {
         while (true) {
             delay(1000L)
@@ -85,9 +93,15 @@ fun InterruptionScreen(
         }
     }
 
-    val restrictionDurationMinutes = remember { prefs.getRestrictionDurationMinutes() }
-    val pendingIntervention = prefs.getPendingIntervention(packageName)
-    val isPendingIntervention = pendingIntervention != null && !pendingIntervention.isAcknowledged && !pendingIntervention.isTimedOut
+    val session = remember(packageName, currentTime, pendingInterventions, activePenalties) {
+        viewModel.getReminderSession(packageName)
+    }
+    val pendingIntervention = pendingInterventions[packageName] ?: remember(packageName, currentTime) {
+        viewModel.getPendingIntervention(packageName)
+    }
+    val isPendingIntervention = pendingIntervention != null &&
+        !pendingIntervention.isAcknowledged &&
+        !pendingIntervention.isTimedOut
     val ackRemainingMillis = if (isPendingIntervention) {
         (pendingIntervention!!.deadlineMillis - currentTime).coerceAtLeast(0L)
     } else {
@@ -95,15 +109,16 @@ fun InterruptionScreen(
     }
     val ackRemainingSeconds = (ackRemainingMillis / 1000).toInt()
 
-    // Automatic transition to NO_ACK when 60s acknowledgment deadline expires
-    LaunchedEffect(isPendingIntervention, ackRemainingMillis) {
+    LaunchedEffect(isPendingIntervention, ackRemainingMillis <= 0L) {
         if (isPendingIntervention && ackRemainingMillis <= 0L) {
-            enforcementManager.triggerNoAckTimeout(packageName, pendingIntervention?.eventId)
+            viewModel.triggerNoAckTimeoutAsync(packageName, pendingIntervention?.eventId)
         }
     }
 
-    val activePenalty = enforcementManager.getActivePenalty(packageName) ?: enforcementManager.activePenalty.value
-    val isPenaltyActive = activePenalty != null && !activePenalty.isExpired && (activePenalty.packageName == packageName || packageName.isEmpty() || packageName == "unknown")
+    val activePenalty = activePenalties[packageName] ?: activePenaltyFallback
+    val isPenaltyActive = activePenalty != null &&
+        !activePenalty.isExpired(currentTime) &&
+        (activePenalty.packageName == packageName || packageName.isEmpty() || packageName == "unknown")
     val remainingMillis = if (isPenaltyActive) {
         (activePenalty!!.endTimeMillis - currentTime).coerceAtLeast(0L)
     } else {
@@ -112,262 +127,320 @@ fun InterruptionScreen(
     val remainingSeconds = (remainingMillis / 1000).toInt()
     val countdownMinutes = remainingSeconds / 60
     val countdownSeconds = remainingSeconds % 60
-    val countdownFormatted = String.format("%02d:%02d", countdownMinutes, countdownSeconds)
+    val countdownFormatted = String.format(Locale.US, "%02d:%02d", countdownMinutes, countdownSeconds)
 
-    Column(
+    val totalPenaltyMillis = (restrictionDurationMinutes.coerceAtLeast(1) * 60_000L).toFloat()
+    val timerProgress = when {
+        isPendingIntervention -> (ackRemainingMillis / 60_000f).coerceIn(0f, 1f)
+        isPenaltyActive -> (remainingMillis / totalPenaltyMillis).coerceIn(0f, 1f)
+        else -> 0f
+    }
+
+    InterruptionContent(
+        appName = appName,
+        isPendingIntervention = isPendingIntervention,
+        isPenaltyActive = isPenaltyActive,
+        ackRemainingSeconds = ackRemainingSeconds,
+        countdownFormatted = countdownFormatted,
+        timerProgress = timerProgress,
+        ignoredCount = session.ignoredCount,
+        ignoredLimit = ignoredLimit,
+        reminderIntervalMinutes = reminderIntervalMinutes,
+        qualifyingUsageMinutes = (session.qualifyingUsageMillis / 60_000L).toInt(),
+        restrictionDurationMinutes = restrictionDurationMinutes,
+        onLeaveAppClick = onLeaveAppClick,
+        onAcknowledgeClick = {
+            if (isPendingIntervention) {
+                viewModel.acknowledgeIntervention(packageName, pendingIntervention?.eventId)
+            } else if (isPenaltyActive) {
+                viewModel.acknowledgePenalty(packageName)
+            }
+            onContinueClick()
+        },
+        modifier = modifier
+    )
+}
+
+@Composable
+fun InterruptionContent(
+    appName: String,
+    isPendingIntervention: Boolean,
+    isPenaltyActive: Boolean,
+    ackRemainingSeconds: Int,
+    countdownFormatted: String,
+    timerProgress: Float,
+    ignoredCount: Int,
+    ignoredLimit: Int,
+    reminderIntervalMinutes: Int,
+    qualifyingUsageMinutes: Int,
+    restrictionDurationMinutes: Int,
+    onLeaveAppClick: () -> Unit,
+    onAcknowledgeClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val phase = when {
+        isPendingIntervention -> InterruptionPhase.PENDING_INTERVENTION
+        isPenaltyActive -> InterruptionPhase.PENALTY_COOLDOWN
+        else -> InterruptionPhase.CLEARED
+    }
+    val effectsSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .background(BauhausCanvas)
+            .background(MaterialTheme.colorScheme.surface)
             .safeDrawingPadding()
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+            .verticalScroll(rememberScrollState()),
+        contentAlignment = Alignment.Center
     ) {
-        // Bauhaus Warning Card
-        Card(
+        Column(
             modifier = Modifier
+                .widthIn(max = 720.dp)
                 .fillMaxWidth()
-                .border(BorderStroke(3.dp, BauhausBlack), RoundedCornerShape(0.dp)),
-            colors = CardDefaults.cardColors(containerColor = BauhausCanvas),
-            shape = RoundedCornerShape(0.dp)
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
-            Column {
-                // Stark Red Header Banner
+            ExpressiveCard(
+                variant = if (isPendingIntervention || isPenaltyActive) {
+                    ExpressiveCardVariant.Alert
+                } else {
+                    ExpressiveCardVariant.Hero
+                },
+                style = Style {
+                    shape(shapes.extraLarge)
+                    contentPadding(24.dp)
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(BauhausRed)
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = "ENFORCEMENT NOTICE",
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = FontWeight.Black,
-                            color = Color.White,
-                            letterSpacing = 1.5.sp
-                        )
+                    ExpressiveStatusBadge(
+                        text = "Enforcement notice",
+                        tone = if (isPendingIntervention || isPenaltyActive) {
+                            ExpressiveBadgeTone.Error
+                        } else {
+                            ExpressiveBadgeTone.Primary
+                        }
                     )
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .background(BauhausYellow)
+                    ExpressiveStatusBadge(
+                        text = appName,
+                        tone = ExpressiveBadgeTone.Secondary
                     )
                 }
 
-                Column(
-                    modifier = Modifier.padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                Spacer(modifier = Modifier.height(18.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
                 ) {
+                    Icon(
+                        imageVector = if (isPendingIntervention) {
+                            Icons.Rounded.NotificationsActive
+                        } else if (isPenaltyActive) {
+                            Icons.Rounded.HourglassTop
+                        } else {
+                            Icons.Rounded.Shield
+                        },
+                        contentDescription = null,
+                        modifier = Modifier.size(28.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = if (isPenaltyActive) "PENALTY COOLDOWN ACTIVE" else "DAILY LIMIT REACHED",
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontWeight = FontWeight.Black,
-                            color = BauhausBlack,
-                            letterSpacing = 1.sp
-                        ),
+                        text = when (phase) {
+                            InterruptionPhase.PENDING_INTERVENTION -> "Pause and check in"
+                            InterruptionPhase.PENALTY_COOLDOWN -> "Penalty cooldown active"
+                            InterruptionPhase.CLEARED -> "Daily limit reached"
+                        },
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                         textAlign = TextAlign.Center
                     )
+                }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
-                    Box(
-                        modifier = Modifier
-                            .background(BauhausBlack)
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Text(
-                            text = appName.uppercase(),
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = FontWeight.Black,
-                                color = BauhausYellow,
-                                letterSpacing = 1.sp
-                            )
-                        )
-                    }
+                Text(
+                    text = if (isPendingIntervention) {
+                        "Your 60-second check-in window is active. Acknowledge now or a $restrictionDurationMinutes-minute cooldown will start automatically."
+                    } else {
+                        "Your daily boundary for $appName was reached after sustained foreground use without acknowledgment. Take a calm $restrictionDurationMinutes-minute break."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center
+                )
+            }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-                    Text(
-                        text = if (isPendingIntervention) {
-                            "60-second acknowledgment window active. Acknowledge now or a $restrictionDurationMinutes-minute penalty restriction will activate automatically."
-                        } else {
-                            "Usage limit exceeded after sustained foreground activity without acknowledgement. $restrictionDurationMinutes-minute penalty cooldown activated."
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        textAlign = TextAlign.Center,
-                        color = BauhausBlack
+            ExpressiveCard(
+                variant = ExpressiveCardVariant.Tonal,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceAround
+                ) {
+                    StatColumn(
+                        label = "Ignored alerts",
+                        value = "$ignoredCount / $ignoredLimit",
+                        highlightError = ignoredCount >= ignoredLimit
                     )
+                    StatColumn(
+                        label = "Interval",
+                        value = "${reminderIntervalMinutes}m",
+                        highlightError = false
+                    )
+                    StatColumn(
+                        label = "Qualifying use",
+                        value = "${qualifyingUsageMinutes}m",
+                        highlightError = false
+                    )
+                }
+            }
 
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    // Escalation Metrics Summary
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(BorderStroke(1.5.dp, BauhausBlack), RoundedCornerShape(0.dp))
-                            .background(BauhausMuted)
-                            .padding(12.dp),
-                        horizontalArrangement = Arrangement.SpaceAround
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = "IGNORED ALERTS",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black)
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "${session.ignoredCount.coerceAtLeast(1)} / $ignoredLimit",
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.Black,
-                                    color = BauhausRed
-                                )
-                            )
-                        }
-
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = "INTERVAL",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black)
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "${intervalMinutes}m",
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.Black,
-                                    color = BauhausBlack
-                                )
-                            )
-                        }
-
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = "QUALIFYING USE",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black)
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "${session.qualifyingUsageMillis / 60000}m",
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.Black,
-                                    color = BauhausBlack
-                                )
-                            )
+            AnimatedContent(
+                targetState = phase,
+                transitionSpec = {
+                    fadeIn(animationSpec = effectsSpec) togetherWith fadeOut(animationSpec = effectsSpec)
+                },
+                label = "interruption_timer_panel"
+            ) { currentPhase ->
+                when (currentPhase) {
+                    InterruptionPhase.PENDING_INTERVENTION -> {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Spacer(modifier = Modifier.height(16.dp))
+                            ExpressiveCard(
+                                variant = ExpressiveCardVariant.Standard,
+                                style = Style {
+                                    border(1.5.dp, colors.error)
+                                    contentPadding(20.dp)
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        text = "Automatic restriction in",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = "${ackRemainingSeconds}s",
+                                        style = MaterialTheme.typography.displayMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    ExpressiveProgressBar(
+                                        progress = timerProgress,
+                                        isWarning = true
+                                    )
+                                }
+                            }
                         }
                     }
 
-                    if (isPendingIntervention) {
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(BauhausMuted)
-                                .border(BorderStroke(2.dp, BauhausRed), RoundedCornerShape(0.dp))
-                                .padding(16.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    text = "AUTOMATIC RESTRICTION IN",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Black,
-                                        color = BauhausRed
+                    InterruptionPhase.PENALTY_COOLDOWN -> {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Spacer(modifier = Modifier.height(16.dp))
+                            ExpressiveCard(
+                                variant = ExpressiveCardVariant.Standard,
+                                style = Style {
+                                    border(1.dp, colors.outlineVariant)
+                                    contentPadding(20.dp)
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        text = "Time remaining in cooldown",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "${ackRemainingSeconds}s",
-                                    style = MaterialTheme.typography.displayMedium.copy(
-                                        fontWeight = FontWeight.Black,
-                                        color = BauhausRed
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = countdownFormatted,
+                                        style = MaterialTheme.typography.displayMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.primary
                                     )
-                                )
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    ExpressiveProgressBar(
+                                        progress = timerProgress,
+                                        isWarning = false
+                                    )
+                                }
                             }
                         }
-                    } else if (isPenaltyActive) {
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(BauhausMuted)
-                                .border(BorderStroke(2.dp, BauhausBlack), RoundedCornerShape(0.dp))
-                                .padding(16.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    text = "TIME REMAINING IN COOLDOWN",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black)
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = countdownFormatted,
-                                    style = MaterialTheme.typography.displayMedium.copy(
-                                        fontWeight = FontWeight.Black,
-                                        color = BauhausRed
-                                    )
-                                )
-                            }
-                        }
+                    }
+
+                    InterruptionPhase.CLEARED -> {
+                        Spacer(modifier = Modifier.height(4.dp))
                     }
                 }
             }
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            ExpressiveButton(
+                onClick = onLeaveAppClick,
+                variant = ExpressiveButtonVariant.Primary,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Home,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                ExpressiveText(text = "Exit to home screen")
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            ExpressiveButton(
+                onClick = onAcknowledgeClick,
+                variant = ExpressiveButtonVariant.Tonal,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                ExpressiveText(
+                    text = when {
+                        isPendingIntervention -> "Acknowledge & continue"
+                        isPenaltyActive -> "Acknowledge & go to dashboard"
+                        else -> "Return to dashboard"
+                    }
+                )
+            }
         }
+    }
+}
 
-        Spacer(modifier = Modifier.height(28.dp))
-
-        // Explicit Action Navigation Buttons
-        Button(
-            onClick = onLeaveAppClick,
-            shape = RoundedCornerShape(0.dp),
-            border = BorderStroke(2.5.dp, BauhausBlack),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = BauhausBlack,
-                contentColor = Color.White
-            ),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                text = "EXIT TO HOME SCREEN",
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 1.5.sp
-                ),
-                modifier = Modifier.padding(vertical = 6.dp)
-            )
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Button(
-            onClick = {
-                if (isPendingIntervention) {
-                    enforcementManager.acknowledgeIntervention(packageName, pendingIntervention?.eventId)
-                } else if (isPenaltyActive) {
-                    enforcementManager.acknowledgePenalty(packageName)
-                }
-                onContinueClick()
-            },
-            shape = RoundedCornerShape(0.dp),
-            border = BorderStroke(2.dp, BauhausBlack),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = BauhausCanvas,
-                contentColor = BauhausBlack
-            ),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                text = if (isPendingIntervention) {
-                    "ACKNOWLEDGE & CONTINUE"
-                } else if (isPenaltyActive) {
-                    "ACKNOWLEDGE & GO TO DASHBOARD"
-                } else {
-                    "RETURN TO DASHBOARD"
-                },
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                modifier = Modifier.padding(vertical = 4.dp)
-            )
-        }
+@Composable
+private fun StatColumn(
+    label: String,
+    value: String,
+    highlightError: Boolean
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            color = if (highlightError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+        )
     }
 }

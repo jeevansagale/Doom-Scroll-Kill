@@ -1,37 +1,42 @@
 package com.example.doomscroller
 
 import android.content.Intent
+import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import android.util.Log
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.lifecycle.lifecycleScope
+import androidx.compose.foundation.ComposeFoundationFlags
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.lifecycleScope
 import androidx.navigation.compose.rememberNavController
 import com.example.doomscroller.data.PreferencesManager
 import com.example.doomscroller.domain.EnforcementEvent
 import com.example.doomscroller.domain.EnforcementManager
-import com.example.doomscroller.platform.PermissionManager
-import com.example.doomscroller.platform.UsageMonitoringService
-import com.example.doomscroller.notes.NotesRepository
+import com.example.doomscroller.domain.LaunchIntentPolicy
+import com.example.doomscroller.notes.FocusNoteType
+import com.example.doomscroller.notes.NoteNotificationActionPolicy
+import com.example.doomscroller.notes.NoteNotificationCenter
 import com.example.doomscroller.notes.NoteReminderScheduler
 import com.example.doomscroller.notes.NoteReminderWorker
-import com.example.doomscroller.notes.NoteNotificationCenter
-import com.example.doomscroller.notes.NoteNotificationActionPolicy
-import com.example.doomscroller.notes.FocusNoteType
+import com.example.doomscroller.notes.NotesRepository
+import com.example.doomscroller.platform.PermissionManager
+import com.example.doomscroller.platform.UsageMonitoringService
+import com.example.doomscroller.ui.navigation.DoomscrollerNavGraph
+import com.example.doomscroller.ui.navigation.Screen
+import com.example.doomscroller.ui.theme.DoomscrollerTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Calendar
-import com.example.doomscroller.ui.navigation.DoomscrollerNavGraph
-import com.example.doomscroller.ui.navigation.Screen
-import com.example.doomscroller.ui.theme.DoomscrollerTheme
 
 class MainActivity : ComponentActivity() {
     companion object {
@@ -42,13 +47,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        handleIntent(intent)
+        ComposeFoundationFlags.isInheritedTextStyleEnabled = true
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+        )
+        if (savedInstanceState == null) {
+            handleIntent(intent)
+        }
 
         val prefs = PreferencesManager(this)
         val permissionManager = PermissionManager(this)
 
-        // Compute start destination dynamically based on live system authorization and onboarding state
         val initialStartRoute = when {
             !prefs.isOnboardingCompleted() -> Screen.Onboarding.route
             !permissionManager.hasUsageAccess() -> Screen.PermissionSetup.route
@@ -63,7 +73,6 @@ class MainActivity : ComponentActivity() {
                 val destination by pendingDestination
                 val enforcementManager = remember { EnforcementManager.getInstance(applicationContext) }
 
-                // Navigate to incoming target (e.g., from notification full-screen / click)
                 LaunchedEffect(destination) {
                     destination?.let { dest ->
                         val currentRoute = navController.currentBackStackEntry?.destination?.route
@@ -77,7 +86,6 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Listen for in-app warning triggers to display learning gate screen without duplication
                 LaunchedEffect(Unit) {
                     enforcementManager.enforcementEvents.collect { event ->
                         if (event is EnforcementEvent.WarningTriggered) {
@@ -104,9 +112,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        val permissionManager = PermissionManager(this)
-        if (permissionManager.hasUsageAccess()) {
-            UsageMonitoringService.start(this)
+        lifecycleScope.launch(Dispatchers.IO) {
+            val permissionManager = PermissionManager(applicationContext)
+            val prefs = PreferencesManager(applicationContext)
+            val enforcementManager = EnforcementManager.getInstance(applicationContext)
+            val hasWork = prefs.getRules().any { it.isEnabled } ||
+                enforcementManager.hasActivePenaltiesOrInterventions()
+            if (permissionManager.hasUsageAccess() && hasWork) {
+                UsageMonitoringService.start(applicationContext)
+            }
         }
     }
 
@@ -114,6 +128,15 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIntent(intent)
+    }
+
+    private fun clearConsumedIntent(sourceIntent: Intent) {
+        sourceIntent.action = null
+        sourceIntent.removeExtra("destination")
+        sourceIntent.removeExtra("packageName")
+        sourceIntent.removeExtra(Intent.EXTRA_TEXT)
+        sourceIntent.removeExtra(Intent.EXTRA_SUBJECT)
+        sourceIntent.removeExtra(NoteNotificationCenter.EXTRA_NOTE_ID)
     }
 
     private fun handleIntent(intent: Intent?) {
@@ -125,35 +148,45 @@ class MainActivity : ComponentActivity() {
         // Accept shared text exports from agent/chat apps as local notes.
         if (action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
             val sharedText = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim()
-            if (!sharedText.isNullOrBlank()) {
-                lifecycleScope.launch {
-                    try {
-                        val note = withContext(Dispatchers.IO) {
-                            val reminderAt = Calendar.getInstance().apply {
-                                add(Calendar.DAY_OF_YEAR, 1)
-                                set(Calendar.HOUR_OF_DAY, 9)
-                                set(Calendar.MINUTE, 0)
-                                set(Calendar.SECOND, 0)
-                                set(Calendar.MILLISECOND, 0)
-                            }.timeInMillis
-                            val sharedTitle = intent.getStringExtra(Intent.EXTRA_SUBJECT)
-                                ?.trim()
-                                ?.takeIf { it.isNotEmpty() }
-                                ?: "Shared agent conversation"
-                            NotesRepository(applicationContext).createTextNote(
-                                title = sharedTitle,
-                                body = sharedText,
-                                reminderAtMillis = reminderAt,
-                                noteType = FocusNoteType.AGENT_CONVERSATION
-                            )
-                        }
-                        withContext(Dispatchers.IO) {
-                            NoteReminderScheduler(applicationContext).schedule(note)
-                        }
-                        pendingDestination.value = Screen.Notes.route
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Could not save shared conversation as a note", e)
+            val sharedTitle = intent.getStringExtra(Intent.EXTRA_SUBJECT)
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?: "Shared agent conversation"
+            clearConsumedIntent(intent)
+
+            if (sharedText.isNullOrBlank()) {
+                Toast.makeText(this, "Could not save empty shared text.", Toast.LENGTH_SHORT).show()
+                return
+            }
+
+            lifecycleScope.launch {
+                try {
+                    val note = withContext(Dispatchers.IO) {
+                        val reminderAt = Calendar.getInstance().apply {
+                            add(Calendar.DAY_OF_YEAR, 1)
+                            set(Calendar.HOUR_OF_DAY, 9)
+                            set(Calendar.MINUTE, 0)
+                            set(Calendar.SECOND, 0)
+                            set(Calendar.MILLISECOND, 0)
+                        }.timeInMillis
+                        NotesRepository(applicationContext).createTextNote(
+                            title = sharedTitle,
+                            body = sharedText,
+                            reminderAtMillis = reminderAt,
+                            noteType = FocusNoteType.AGENT_CONVERSATION
+                        )
                     }
+                    withContext(Dispatchers.IO) {
+                        NoteReminderScheduler(applicationContext).schedule(note)
+                    }
+                    pendingDestination.value = Screen.Notes.route
+                } catch (e: Exception) {
+                    Log.e(TAG, "Could not save shared conversation as a note", e)
+                    Toast.makeText(
+                        this@MainActivity,
+                        e.message ?: "Could not save shared conversation as a note.",
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
             }
             return
@@ -161,6 +194,7 @@ class MainActivity : ComponentActivity() {
 
         if (action == NoteNotificationCenter.ACTION_OPEN_NOTE) {
             val noteId = intent.getStringExtra(NoteNotificationCenter.EXTRA_NOTE_ID)
+            clearConsumedIntent(intent)
             if (!NoteNotificationActionPolicy.isValidNoteId(noteId)) {
                 pendingDestination.value = Screen.Notes.route
                 return
@@ -180,41 +214,33 @@ class MainActivity : ComponentActivity() {
         }
 
         if (action == NoteReminderWorker.ACTION_OPEN_NOTES || dest == "notes") {
+            clearConsumedIntent(intent)
             pendingDestination.value = Screen.Notes.route
             return
         }
 
-        val rawPackage = intent.getStringExtra("packageName") ?: ""
-        val sanitizedPackage = if (rawPackage.matches(Regex("^[a-zA-Z0-9_.]+$"))) {
-            rawPackage
-        } else {
-            "unknown"
-        }
+        val rawPackage = intent.getStringExtra("packageName")
+        val sanitizedPackage = LaunchIntentPolicy.sanitizePackageName(rawPackage)
 
         if (action == "com.example.doomscroller.ACTION_LEARNING_GATE" || dest == "learning_gate") {
-            // Security verification: verify this package is actively monitored and restricted
+            clearConsumedIntent(intent)
             val prefs = PreferencesManager(this)
             val session = prefs.getReminderSession(sanitizedPackage)
             val rule = prefs.getRule(sanitizedPackage)
             val activePenalty = prefs.getActivePenalty(sanitizedPackage)
-            if (rule != null && rule.isEnabled && activePenalty != null && session.isEnforcementActive) {
+            if (LaunchIntentPolicy.canOpenLearningGate(sanitizedPackage, rule, activePenalty, session)) {
                 pendingDestination.value = Screen.LearningGate.createRoute(sanitizedPackage)
             } else {
-                val anyActive = prefs.getActivePenalty()
-                if (anyActive != null) {
-                    pendingDestination.value = Screen.LearningGate.createRoute(anyActive.packageName)
-                } else {
-                    Log.w(TAG, "Ignored Learning Gate navigation for unmonitored or inactive package: $sanitizedPackage")
-                }
+                Log.w(TAG, "Ignored Learning Gate navigation for unmonitored or inactive package: $sanitizedPackage")
             }
         } else if (action == "com.example.doomscroller.ACTION_INTERRUPTION" || dest == "interruption") {
+            clearConsumedIntent(intent)
             val prefs = PreferencesManager(this)
             val rule = prefs.getRule(sanitizedPackage)
             val session = prefs.getReminderSession(sanitizedPackage)
-            val hasActiveIntervention = prefs.getPendingIntervention(sanitizedPackage) != null ||
-                prefs.getActivePenalty(sanitizedPackage) != null ||
-                session.isEnforcementActive
-            if (rule != null && rule.isEnabled && hasActiveIntervention) {
+            val pending = prefs.getPendingIntervention(sanitizedPackage)
+            val activePenalty = prefs.getActivePenalty(sanitizedPackage)
+            if (LaunchIntentPolicy.canOpenInterruption(sanitizedPackage, rule, pending, activePenalty, session)) {
                 pendingDestination.value = Screen.Interruption.createRoute(sanitizedPackage)
             } else {
                 Log.w(TAG, "Ignored Interruption navigation without an active intervention: $sanitizedPackage")

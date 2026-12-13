@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -23,37 +24,61 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage
 
+    private var loadNoteJob: Job? = null
+
     init {
         refresh()
     }
 
     fun refresh() {
         viewModelScope.launch(Dispatchers.IO) {
-            _notes.value = repository.getAllNotes()
+            runCatching {
+                repository.getAllNotes()
+            }.onSuccess { list ->
+                _notes.value = list
+            }.onFailure {
+                _errorMessage.value = it.message ?: "Could not load saved notes."
+            }
         }
     }
 
     fun loadNote(noteId: String, onLoaded: (() -> Unit)? = null) {
+        loadNoteJob?.cancel()
         _selectedNote.value = null
         if (!NoteNotificationActionPolicy.isValidNoteId(noteId)) {
             onLoaded?.invoke()
             return
         }
-        viewModelScope.launch {
-            _selectedNote.value = withContext(Dispatchers.IO) {
-                repository.getNote(noteId)
+        loadNoteJob = viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.getNote(noteId)
+                }
+            }.onSuccess { loaded ->
+                _selectedNote.value = loaded
+            }.onFailure {
+                _errorMessage.value = it.message ?: "Could not load note details."
             }
             onLoaded?.invoke()
         }
     }
 
-    fun addTextNote(title: String, body: String, reminderAtMillis: Long) {
-        viewModelScope.launch(Dispatchers.IO) {
+    fun addTextNote(
+        title: String,
+        body: String,
+        reminderAtMillis: Long,
+        onSuccess: (() -> Unit)? = null
+    ) {
+        viewModelScope.launch {
             runCatching {
-                val note = repository.createTextNote(title, body, reminderAtMillis)
-                scheduler.schedule(note)
-                _notes.value = repository.getAllNotes()
+                withContext(Dispatchers.IO) {
+                    val note = repository.createTextNote(title, body, reminderAtMillis)
+                    scheduler.schedule(note)
+                    _notes.value = repository.getAllNotes()
+                }
+            }.onSuccess {
                 _errorMessage.value = null
+                onSuccess?.invoke()
             }.onFailure {
                 _errorMessage.value = it.message ?: "Could not save this note."
             }
@@ -75,14 +100,20 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
 
     fun markReviewed(noteId: String, onComplete: (() -> Unit)? = null) {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                repository.markReviewed(noteId)
-                scheduler.cancel(noteId)
-                NoteNotificationCenter.cancel(getApplication(), noteId)
-                _notes.value = repository.getAllNotes()
-                _selectedNote.value = repository.getNote(noteId)
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.markReviewed(noteId)
+                    scheduler.cancel(noteId)
+                    NoteNotificationCenter.cancel(getApplication(), noteId)
+                    _notes.value = repository.getAllNotes()
+                    _selectedNote.value = repository.getNote(noteId)
+                }
+            }.onSuccess {
+                _errorMessage.value = null
+                onComplete?.invoke()
+            }.onFailure {
+                _errorMessage.value = it.message ?: "Could not mark this note as revisited."
             }
-            onComplete?.invoke()
         }
     }
 
@@ -102,6 +133,7 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
                     _selectedNote.value = updated
                 }
             }.onSuccess {
+                _errorMessage.value = null
                 onComplete?.invoke()
             }.onFailure {
                 _errorMessage.value = it.message ?: "Could not snooze this reminder."
@@ -111,16 +143,21 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteNote(noteId: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            scheduler.cancel(noteId)
-            repository.deleteNote(noteId)
-            NoteNotificationCenter.cancel(getApplication(), noteId)
-            _notes.value = repository.getAllNotes()
-            if (_selectedNote.value?.id == noteId) _selectedNote.value = null
+            runCatching {
+                scheduler.cancel(noteId)
+                repository.deleteNote(noteId)
+                NoteNotificationCenter.cancel(getApplication(), noteId)
+                _notes.value = repository.getAllNotes()
+                if (_selectedNote.value?.id == noteId) _selectedNote.value = null
+            }.onSuccess {
+                _errorMessage.value = null
+            }.onFailure {
+                _errorMessage.value = it.message ?: "Could not delete this note."
+            }
         }
     }
 
     fun openAttachment(note: FocusNote) {
-        // FileProvider and ACTION_VIEW are invoked directly from the user's tap on the UI thread.
         if (!repository.openAttachment(note)) {
             _errorMessage.value = "No compatible app could open this attachment."
         }

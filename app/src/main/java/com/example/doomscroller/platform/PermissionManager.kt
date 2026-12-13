@@ -1,6 +1,7 @@
 package com.example.doomscroller.platform
 
 import android.app.AppOpsManager
+import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
@@ -44,5 +45,13 @@ class PermissionManager(private val context: Context) {
         } else {
             true
         }
+    }
+
+    fun canUseFullScreenIntent(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            return nm?.canUseFullScreenIntent() ?: false
+        }
+        return true
     }
 }

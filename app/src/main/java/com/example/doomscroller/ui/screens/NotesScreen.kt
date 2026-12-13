@@ -9,9 +9,12 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,16 +26,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AttachFile
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -46,29 +54,37 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.doomscroller.notes.FocusNote
 import com.example.doomscroller.notes.NotesViewModel
-import com.example.doomscroller.ui.theme.BauhausBlack
-import com.example.doomscroller.ui.theme.BauhausBlue
-import com.example.doomscroller.ui.theme.BauhausCanvas
-import com.example.doomscroller.ui.theme.BauhausMuted
-import com.example.doomscroller.ui.theme.BauhausRed
-import com.example.doomscroller.ui.theme.BauhausYellow
+import com.example.doomscroller.ui.components.ExpressiveBadgeTone
+import com.example.doomscroller.ui.components.ExpressiveButton
+import com.example.doomscroller.ui.components.ExpressiveButtonVariant
+import com.example.doomscroller.ui.components.ExpressiveCard
+import com.example.doomscroller.ui.components.ExpressiveCardVariant
+import com.example.doomscroller.ui.components.ExpressiveFilterChip
+import com.example.doomscroller.ui.components.ExpressiveIconButton
+import com.example.doomscroller.ui.components.ExpressiveStatusBadge
+import com.example.doomscroller.ui.components.ExpressiveText
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+
+enum class NoteFilter(val label: String) {
+    ALL("All"),
+    TO_REVIEW("To review"),
+    REVIEWED("Reviewed")
+}
 
 @Composable
 fun NotesScreen(
@@ -87,6 +103,9 @@ fun NotesScreen(
     var body by remember { mutableStateOf("") }
     var permissionRevision by remember { mutableIntStateOf(0) }
     var reminderAt by remember { mutableLongStateOf(defaultReminderTime()) }
+    var selectedPresetDays by remember { mutableStateOf<Int?>(1) }
+    var selectedFilter by remember { mutableStateOf(NoteFilter.ALL) }
+    var pendingDeleteNote by remember { mutableStateOf<FocusNote?>(null) }
 
     val notificationPermissionGranted = remember(permissionRevision) {
         Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
@@ -104,7 +123,10 @@ fun NotesScreen(
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) permissionRevision++
+            if (event == Lifecycle.Event.ON_RESUME) {
+                permissionRevision++
+                viewModel.refresh()
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -154,6 +176,7 @@ fun NotesScreen(
                         selectedDate.set(Calendar.SECOND, 0)
                         selectedDate.set(Calendar.MILLISECOND, 0)
                         reminderAt = selectedDate.timeInMillis
+                        selectedPresetDays = null
                     },
                     current.get(Calendar.HOUR_OF_DAY),
                     current.get(Calendar.MINUTE),
@@ -169,6 +192,7 @@ fun NotesScreen(
     }
 
     fun setQuickReminder(daysFromNow: Int) {
+        selectedPresetDays = daysFromNow
         reminderAt = Calendar.getInstance().apply {
             add(Calendar.DAY_OF_YEAR, daysFromNow)
             set(Calendar.HOUR_OF_DAY, 9)
@@ -178,86 +202,165 @@ fun NotesScreen(
         }.timeInMillis
     }
 
-    LazyColumn(
+    NotesContent(
+        notes = notes,
+        title = title,
+        body = body,
+        reminderAtMillis = reminderAt,
+        selectedPresetDays = selectedPresetDays,
+        canScheduleNotifications = canScheduleNotifications,
+        errorMessage = errorMessage,
+        selectedFilter = selectedFilter,
+        pendingDeleteNote = pendingDeleteNote,
+        onTitleChange = { title = it },
+        onBodyChange = { body = it },
+        onFilterChange = { selectedFilter = it },
+        onImportDocumentClick = {
+            documentLauncher.launch(arrayOf("text/*", "application/json", "application/pdf", "image/*"))
+        },
+        onQuickReminderClick = { setQuickReminder(it) },
+        onChooseDateTimeClick = { chooseReminderDateAndTime() },
+        onSaveNoteClick = {
+            viewModel.addTextNote(title, body, reminderAt) {
+                title = ""
+                body = ""
+            }
+        },
+        onEnableNotificationsClick = { requestNotificationAccess() },
+        onDismissErrorClick = { viewModel.clearError() },
+        onOpenAttachment = { viewModel.openAttachment(it) },
+        onOpenQuickRead = onNoteClick,
+        onMarkReviewed = { viewModel.markReviewed(it) },
+        onRequestDelete = { pendingDeleteNote = it },
+        onConfirmDelete = { target ->
+            viewModel.deleteNote(target.id)
+            pendingDeleteNote = null
+        },
+        onDismissDelete = { pendingDeleteNote = null },
+        onBackClick = onBackClick,
+        modifier = modifier
+    )
+}
+
+@Composable
+fun NotesContent(
+    notes: List<FocusNote>,
+    title: String,
+    body: String,
+    reminderAtMillis: Long,
+    selectedPresetDays: Int?,
+    canScheduleNotifications: Boolean,
+    errorMessage: String?,
+    selectedFilter: NoteFilter = NoteFilter.ALL,
+    pendingDeleteNote: FocusNote? = null,
+    onTitleChange: (String) -> Unit,
+    onBodyChange: (String) -> Unit,
+    onFilterChange: (NoteFilter) -> Unit = {},
+    onImportDocumentClick: () -> Unit,
+    onQuickReminderClick: (Int) -> Unit,
+    onChooseDateTimeClick: () -> Unit,
+    onSaveNoteClick: () -> Unit,
+    onEnableNotificationsClick: () -> Unit,
+    onDismissErrorClick: () -> Unit,
+    onOpenAttachment: (FocusNote) -> Unit,
+    onOpenQuickRead: (String) -> Unit,
+    onMarkReviewed: (String) -> Unit,
+    onRequestDelete: (FocusNote) -> Unit,
+    onConfirmDelete: (FocusNote) -> Unit,
+    onDismissDelete: () -> Unit,
+    onBackClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val effectsSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val spatialSizeSpec = MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()
+    val filteredNotes = remember(notes, selectedFilter) {
+        when (selectedFilter) {
+            NoteFilter.ALL -> notes
+            NoteFilter.TO_REVIEW -> notes.filter { !it.isReviewed }
+            NoteFilter.REVIEWED -> notes.filter { it.isReviewed }
+        }
+    }
+
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .background(BauhausCanvas)
-            .safeDrawingPadding()
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .background(MaterialTheme.colorScheme.surface)
+            .safeDrawingPadding(),
+        contentAlignment = Alignment.TopCenter
     ) {
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Button(
-                    onClick = onBackClick,
-                    colors = ButtonDefaults.buttonColors(containerColor = BauhausBlack),
-                    shape = RoundedCornerShape(0.dp)
+        LazyColumn(
+            modifier = Modifier
+                .widthIn(max = 720.dp)
+                .fillMaxSize()
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("BACK", color = Color.White, fontWeight = FontWeight.Black)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ExpressiveIconButton(onClick = onBackClick) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Back"
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = "Recall library",
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    ExpressiveStatusBadge(
+                        text = "${notes.count { !it.isReviewed }} active",
+                        tone = ExpressiveBadgeTone.Primary
+                    )
                 }
+
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "RECALL LIBRARY",
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 1.sp
-                    ),
-                    color = BauhausBlack
+                    text = "Keep the useful things. Return to them on purpose.",
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Save agent conversations, study notes, PDFs, and photos of handwritten pages. Everything stays on this device until you schedule a review.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Keep the useful things. Return to them on purpose.",
-                style = MaterialTheme.typography.headlineSmall.copy(
-                    fontWeight = FontWeight.Black,
-                    color = BauhausBlack
-                )
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Save agent conversations, study notes, PDFs, and photos of handwritten pages. Doomscroller will bring them back when you schedule a review.",
-                style = MaterialTheme.typography.bodyMedium.copy(color = BauhausBlack.copy(alpha = 0.78f))
-            )
-        }
 
-        item {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(BorderStroke(2.dp, BauhausBlack), RoundedCornerShape(0.dp)),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                shape = RoundedCornerShape(0.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "CAPTURE A NOTE",
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 1.sp
-                        ),
-                        color = BauhausBlue
+            item {
+                ExpressiveCard(
+                    variant = ExpressiveCardVariant.Tonal,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    ExpressiveStatusBadge(
+                        text = "Capture a note",
+                        tone = ExpressiveBadgeTone.Primary
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
                     OutlinedTextField(
                         value = title,
-                        onValueChange = { title = it },
+                        onValueChange = onTitleChange,
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("Title") },
                         placeholder = { Text("e.g. CUDA matrix multiplication") },
                         singleLine = true,
-                        shape = RoundedCornerShape(0.dp),
-                        colors = noteFieldColors()
+                        shape = MaterialTheme.shapes.small
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
                     OutlinedTextField(
                         value = body,
-                        onValueChange = { body = it },
+                        onValueChange = onBodyChange,
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 120.dp),
@@ -265,190 +368,273 @@ fun NotesScreen(
                         placeholder = { Text("What do you want to remember and revisit?") },
                         minLines = 4,
                         maxLines = 8,
-                        shape = RoundedCornerShape(0.dp),
-                        colors = noteFieldColors()
+                        shape = MaterialTheme.shapes.small
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Button(
-                        onClick = {
-                            documentLauncher.launch(arrayOf("text/*", "application/json", "application/pdf", "image/*"))
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(0.dp),
-                        border = BorderStroke(1.5.dp, BauhausBlack),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = BauhausMuted,
-                            contentColor = BauhausBlack
-                        )
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    ExpressiveButton(
+                        onClick = onImportDocumentClick,
+                        variant = ExpressiveButtonVariant.Outlined,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("IMPORT TXT / MARKDOWN / PDF / IMAGE", fontWeight = FontWeight.Black)
+                        Icon(
+                            imageVector = Icons.Rounded.AttachFile,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        ExpressiveText(text = "Import TXT, MD, JSON, PDF, or image")
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
+
                     Text(
-                        text = "REMIND ME",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
-                        color = BauhausBlack
+                        text = "Remind me",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface
                     )
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = "Android may deliver reminders shortly after the selected time due to battery and background scheduling policies.",
-                        style = MaterialTheme.typography.bodySmall.copy(color = BauhausBlack.copy(alpha = 0.65f))
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Text(
-                        text = formatReminder(reminderAt),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = BauhausRed
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Schedule,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = formatReminder(reminderAtMillis),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        QuickScheduleButton("Tomorrow", Modifier.weight(1f)) { setQuickReminder(1) }
-                        QuickScheduleButton("+3 days", Modifier.weight(1f)) { setQuickReminder(3) }
-                        QuickScheduleButton("Next week", Modifier.weight(1f)) { setQuickReminder(7) }
-                    }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Button(
-                        onClick = { chooseReminderDateAndTime() },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(0.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = BauhausCanvas,
-                            contentColor = BauhausBlack
-                        ),
-                        border = BorderStroke(1.dp, BauhausBlack)
-                    ) {
-                        Text("CHOOSE DATE & TIME", fontWeight = FontWeight.Bold)
-                    }
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Button(
-                        onClick = {
-                            viewModel.addTextNote(title, body, reminderAt)
-                            title = ""
-                            body = ""
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = body.isNotBlank(),
-                        shape = RoundedCornerShape(0.dp),
-                        border = BorderStroke(2.dp, BauhausBlack),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = BauhausRed,
-                            contentColor = Color.White,
-                            disabledContainerColor = BauhausMuted,
-                            disabledContentColor = BauhausBlack.copy(alpha = 0.45f)
+                        ExpressiveFilterChip(
+                            selected = selectedPresetDays == 1,
+                            onClick = { onQuickReminderClick(1) },
+                            label = "Tomorrow",
+                            modifier = Modifier.weight(1f)
                         )
-                    ) {
-                        Text("SAVE NOTE + SCHEDULE REMINDER", fontWeight = FontWeight.Black)
+                        ExpressiveFilterChip(
+                            selected = selectedPresetDays == 3,
+                            onClick = { onQuickReminderClick(3) },
+                            label = "+3 days",
+                            modifier = Modifier.weight(1f)
+                        )
+                        ExpressiveFilterChip(
+                            selected = selectedPresetDays == 7,
+                            onClick = { onQuickReminderClick(7) },
+                            label = "Next week",
+                            modifier = Modifier.weight(1f)
+                        )
                     }
 
-                    if (!canScheduleNotifications) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "Notes can still be saved. Enable notifications to receive their scheduled reminders.",
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                color = BauhausRed,
-                                fontWeight = FontWeight.Bold
-                            )
-                        )
-                        Button(
-                            onClick = { requestNotificationAccess() },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(0.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = BauhausBlack)
-                        ) {
-                            Text("ENABLE NOTIFICATIONS", color = Color.White, fontWeight = FontWeight.Black)
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    ExpressiveButton(
+                        onClick = onChooseDateTimeClick,
+                        variant = ExpressiveButtonVariant.Outlined,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        ExpressiveText(text = "Choose date & time")
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    ExpressiveButton(
+                        onClick = onSaveNoteClick,
+                        variant = ExpressiveButtonVariant.Primary,
+                        enabled = body.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        ExpressiveText(text = "Save note & schedule reminder")
+                    }
+
+                    AnimatedVisibility(
+                        visible = !canScheduleNotifications,
+                        enter = fadeIn(animationSpec = effectsSpec) + expandVertically(animationSpec = spatialSizeSpec),
+                        exit = fadeOut(animationSpec = effectsSpec) + shrinkVertically(animationSpec = spatialSizeSpec)
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            ExpressiveCard(
+                                variant = ExpressiveCardVariant.Alert,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.NotificationsActive,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Notes can still be saved. Enable notifications to receive scheduled reminders.",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(10.dp))
+                                ExpressiveButton(
+                                    onClick = onEnableNotificationsClick,
+                                    variant = ExpressiveButtonVariant.Primary,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    ExpressiveText(text = "Enable notifications")
+                                }
+                            }
                         }
                     }
 
-                    if (!errorMessage.isNullOrBlank()) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = errorMessage.orEmpty(),
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                color = BauhausRed,
-                                fontWeight = FontWeight.Bold
-                            )
-                        )
-                        Button(
-                            onClick = { viewModel.clearError() },
-                            colors = ButtonDefaults.buttonColors(containerColor = BauhausCanvas),
-                            shape = RoundedCornerShape(0.dp)
-                        ) {
-                            Text("DISMISS", color = BauhausBlack, fontWeight = FontWeight.Bold)
+                    AnimatedVisibility(
+                        visible = !errorMessage.isNullOrBlank(),
+                        enter = fadeIn(animationSpec = effectsSpec) + expandVertically(animationSpec = spatialSizeSpec),
+                        exit = fadeOut(animationSpec = effectsSpec) + shrinkVertically(animationSpec = spatialSizeSpec)
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            ExpressiveCard(
+                                variant = ExpressiveCardVariant.Alert,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = errorMessage.orEmpty(),
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                ExpressiveButton(
+                                    onClick = onDismissErrorClick,
+                                    variant = ExpressiveButtonVariant.Outlined
+                                ) {
+                                    ExpressiveText(text = "Dismiss")
+                                }
+                            }
                         }
                     }
                 }
             }
-        }
 
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "YOUR SAVED NOTES",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
-                    color = BauhausBlack
-                )
-                Text(
-                    text = "${notes.count { !it.isReviewed }} ACTIVE",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
-                    color = BauhausBlue
-                )
-            }
-        }
-
-        if (notes.isEmpty()) {
             item {
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 24.dp),
-                    contentAlignment = Alignment.Center
+                        .padding(top = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = "Nothing saved yet. Capture one useful idea and schedule its return.",
-                        style = MaterialTheme.typography.bodyMedium.copy(color = BauhausBlack.copy(alpha = 0.7f))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Your saved notes",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        ExpressiveStatusBadge(
+                            text = "${notes.size} total",
+                            tone = ExpressiveBadgeTone.Neutral
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        NoteFilter.entries.forEach { filter ->
+                            ExpressiveFilterChip(
+                                selected = selectedFilter == filter,
+                                onClick = { onFilterChange(filter) },
+                                label = filter.label,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (filteredNotes.isEmpty()) {
+                item {
+                    ExpressiveCard(
+                        variant = ExpressiveCardVariant.Standard,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = if (notes.isEmpty()) {
+                                "Nothing saved yet. Capture one useful idea and schedule its return."
+                            } else {
+                                "No notes match the \"${selectedFilter.label}\" filter."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            } else {
+                items(filteredNotes, key = { it.id }) { note ->
+                    NoteCard(
+                        note = note,
+                        onOpenAttachment = { onOpenAttachment(note) },
+                        onOpenQuickRead = { onOpenQuickRead(note.id) },
+                        onReviewed = { onMarkReviewed(note.id) },
+                        onDelete = { onRequestDelete(note) }
                     )
                 }
             }
-        } else {
-            items(notes, key = { it.id }) { note ->
-                NoteCard(
-                    note = note,
-                    onOpenAttachment = { viewModel.openAttachment(note) },
-                    onOpenQuickRead = { onNoteClick(note.id) },
-                    onReviewed = { viewModel.markReviewed(note.id) },
-                    onDelete = { viewModel.deleteNote(note.id) }
-                )
+
+            item {
+                Spacer(modifier = Modifier.height(28.dp))
             }
         }
 
-        item {
-            Spacer(modifier = Modifier.height(28.dp))
+        pendingDeleteNote?.let { target ->
+            AlertDialog(
+                onDismissRequest = onDismissDelete,
+                shape = MaterialTheme.shapes.largeIncreased,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                titleContentColor = MaterialTheme.colorScheme.onSurface,
+                textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                title = {
+                    Text(
+                        text = "Delete note?",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                    )
+                },
+                text = {
+                    Text(
+                        text = "Permanently delete \"${target.title}\" and any attached local file? Its scheduled reminder will also be cancelled.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                },
+                confirmButton = {
+                    ExpressiveButton(
+                        onClick = { onConfirmDelete(target) },
+                        variant = ExpressiveButtonVariant.Destructive
+                    ) {
+                        ExpressiveText(text = "Delete")
+                    }
+                },
+                dismissButton = {
+                    ExpressiveButton(
+                        onClick = onDismissDelete,
+                        variant = ExpressiveButtonVariant.Outlined
+                    ) {
+                        ExpressiveText(text = "Cancel")
+                    }
+                }
+            )
         }
-    }
-}
-
-@Composable
-private fun QuickScheduleButton(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Button(
-        onClick = onClick,
-        modifier = modifier.heightIn(min = 44.dp),
-        shape = RoundedCornerShape(0.dp),
-        border = BorderStroke(1.dp, BauhausBlack),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = BauhausYellow,
-            contentColor = BauhausBlack
-        ),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 6.dp)
-    ) {
-        Text(label, fontWeight = FontWeight.Black, fontSize = 11.sp)
     }
 }
 
@@ -460,107 +646,107 @@ private fun NoteCard(
     onReviewed: () -> Unit,
     onDelete: () -> Unit
 ) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(BorderStroke(1.5.dp, BauhausBlack), RoundedCornerShape(0.dp)),
-        shape = RoundedCornerShape(0.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (note.isReviewed) BauhausMuted else Color.White
-        )
+    ExpressiveCard(
+        variant = if (note.isReviewed) ExpressiveCardVariant.Tonal else ExpressiveCardVariant.Standard,
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
-            ) {
-                Text(
-                    text = note.title,
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
-                    color = BauhausBlack
-                )
-                Text(
-                    text = if (note.isReviewed) "REVIEWED" else "TO REVIEW",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        color = if (note.isReviewed) BauhausBlue else BauhausRed,
-                        fontWeight = FontWeight.Black
-                    )
-                )
-            }
-            Spacer(modifier = Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Top
+        ) {
             Text(
-                text = note.body.take(220),
-                style = MaterialTheme.typography.bodySmall.copy(color = BauhausBlack.copy(alpha = 0.78f))
+                text = note.title,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp),
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface
             )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = if (note.isReviewed) {
-                    "Reviewed ${formatReminder(note.reviewedAtMillis ?: note.createdAtMillis)}"
-                } else {
-                    "REMINDER • ${formatReminder(note.reminderAtMillis)}"
-                },
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                color = BauhausBlue
+            ExpressiveStatusBadge(
+                text = if (note.isReviewed) "Reviewed" else "To review",
+                tone = if (note.isReviewed) ExpressiveBadgeTone.Positive else ExpressiveBadgeTone.Caution
             )
-            if (note.hasAttachment) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Button(
-                    onClick = onOpenAttachment,
-                    shape = RoundedCornerShape(0.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = BauhausYellow, contentColor = BauhausBlack)
-                ) {
-                    Text("OPEN ATTACHMENT", fontWeight = FontWeight.Black)
-                }
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            Button(
-                onClick = onOpenQuickRead,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(0.dp),
-                border = BorderStroke(1.dp, BauhausBlack),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = BauhausYellow,
-                    contentColor = BauhausBlack
-                )
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Text(
+            text = note.body.take(220),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Text(
+            text = if (note.isReviewed) {
+                "Reviewed ${formatReminder(note.reviewedAtMillis ?: note.createdAtMillis)}"
+            } else {
+                "Reminder · ${formatReminder(note.reminderAtMillis)}"
+            },
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary
+        )
+
+        if (note.hasAttachment) {
+            Spacer(modifier = Modifier.height(10.dp))
+            ExpressiveButton(
+                onClick = onOpenAttachment,
+                variant = ExpressiveButtonVariant.Tonal,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Text("OPEN QUICK READ", fontWeight = FontWeight.Black)
+                Icon(
+                    imageVector = Icons.Rounded.AttachFile,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                ExpressiveText(text = "Open attachment")
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!note.isReviewed) {
-                    Button(
-                        onClick = onReviewed,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(0.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = BauhausBlack)
-                    ) {
-                        Text("MARK REVISITED", color = Color.White, fontWeight = FontWeight.Black)
-                    }
-                }
-                Button(
-                    onClick = onDelete,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(0.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = BauhausCanvas),
-                    border = BorderStroke(1.dp, BauhausBlack)
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        ExpressiveButton(
+            onClick = onOpenQuickRead,
+            variant = ExpressiveButtonVariant.Tonal,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            ExpressiveText(text = "Open quick read")
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (!note.isReviewed) {
+                ExpressiveButton(
+                    onClick = onReviewed,
+                    variant = ExpressiveButtonVariant.Primary,
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Text("DELETE", color = BauhausBlack, fontWeight = FontWeight.Black)
+                    ExpressiveText(text = "Mark revisited")
                 }
+            }
+            ExpressiveButton(
+                onClick = onDelete,
+                variant = ExpressiveButtonVariant.Outlined,
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                ExpressiveText(text = "Delete")
             }
         }
     }
 }
-
-@Composable
-private fun noteFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = BauhausBlack,
-    unfocusedBorderColor = BauhausBlack.copy(alpha = 0.45f),
-    focusedLabelColor = BauhausBlue,
-    cursorColor = BauhausRed,
-    focusedTextColor = BauhausBlack,
-    unfocusedTextColor = BauhausBlack
-)
 
 private fun defaultReminderTime(): Long = Calendar.getInstance().apply {
     add(Calendar.DAY_OF_YEAR, 1)
@@ -571,4 +757,4 @@ private fun defaultReminderTime(): Long = Calendar.getInstance().apply {
 }.timeInMillis
 
 private fun formatReminder(timestamp: Long): String =
-    SimpleDateFormat("EEE, d MMM • h:mm a", Locale.getDefault()).format(Date(timestamp))
+    SimpleDateFormat("EEE, d MMM · h:mm a", Locale.getDefault()).format(Date(timestamp))
