@@ -46,6 +46,7 @@ The current CI workflow runs unit tests and builds the debug APK. It does not ye
 1. Save a pasted note and restart the application. Confirm that the note remains in the Recall Library.
 2. Import a `.txt`, `.md`, or `.json` file. Confirm its text is stored and displayed.
 3. Import a PDF and a handwritten-page image. Confirm each attachment is copied into app-private storage and opens in an external viewer.
+4. Simulate an attachment write failure (for example, with a test filesystem or injected failing output stream). Confirm the import fails and no partial file remains in the app-private `notes` directory.
 4. Share text from a chat/agent application using Android Share. Confirm that a local note is created and the Notes screen opens.
 5. Mark a note as revisited and confirm that its scheduled reminder is cancelled. Delete a note and confirm its reminder is cancelled as well.
 
